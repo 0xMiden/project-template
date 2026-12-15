@@ -14,148 +14,73 @@ MockChain simplifies execution in ways that hide real-world failures:
 1. **No automatic block production** -- MockChain requires explicit `prove_next_block()`. A live node produces blocks on its own schedule.
 2. **No network transport** -- MockChain does not simulate the network transaction builder (ntx-builder) that handles network notes.
 3. **No RPC latency or timeouts** -- MockChain executes locally and instantly. Live nodes have gRPC round-trips with configurable timeouts.
-4. **No version/genesis validation** -- MockChain skips the protocol-version check that a live node negotiates at connect. The live negotiation rides on an `accept` header of the form `application/vnd.miden; version=<crate version>; genesis=<commitment>`; a rejection surfaces as `RpcError::AcceptHeaderError`.
+4. **No RPC negotiation** -- The live client sends its version and, once known, the genesis commitment in the `Accept` header. The [node RPC layer](https://github.com/0xMiden/node/blob/v0.18.4/crates/rpc/src/server/accept.rs) checks the media type and requires a matching genesis on selected methods. It ignores the version parameter. The protobuf package defines the API version.
 5. **Different scheduling** -- MockChain has no block-production cadence, no RPC round-trip, and no rate limiting, so timing-dependent bugs do not reproduce.
 
 ## Prerequisites
 
-- [ ] Your MockChain integration tests pass (e.g. `cargo test -p <your-integration-crate> --release`)
-- [ ] A Miden node available locally. The node is **not** a single binary -- it is composed of standalone executables (validator, sequencer, ntx-builder, transaction prover). The client's own test infra installs the full set: `miden-validator`, `miden-node`, `miden-ntx-builder`, `miden-remote-prover`, plus `miden-funding-service` and `miden-note-transport` for those flows (see `scripts/start-test-node.sh` in the `miden-client` repo), with `cargo install --locked`. The node version the client is built against resolves from crates.io via your `Cargo.lock`, not from a git source.
-- [ ] A working network/integration validation binary exists in your project that you can use as the starting template for the localhost variant
+- [ ] Run `cargo test -p integration` from the project root. The v0.19 host must load and execute both contract packages. Keep the contract toolchain in `miden-toolchain.toml` (channel `0.17.0`, `cargo-miden` and `midenc` 0.11.0, guest SDK 0.15.0).
+- [ ] Use a disposable [Rust SDK v0.19.1 checkout](https://github.com/0xMiden/rust-sdk/tree/v0.19.1) for the node. The [startup helper](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/scripts/start-test-node.sh) selects [node v0.18.4](https://github.com/0xMiden/node/releases/tag/v0.18.4) from `miden-node-proto-build` in that checkout's `Cargo.lock`. This release uses protocol 0.19.0 and serves `SyncChainMmrV2`.
+- [ ] Check that ports 57291 (RPC), 50101 (validator), 50301 (ntx-builder) and 50051 (prover) are free. Keep existing stores, keys and account exports outside this checkout.
 
-> The local-node launch CLI lives in the 0xMiden/node repo, not in `miden-client`. The commands below are the topology the client's `make start-node` target (`scripts/start-test-node.sh`) drives; confirm exact flags against your installed node's `--help` for the version you run.
+## Step 1: Start a disposable local node
 
-## Step 1: Clean State and Start Local Node
+Run the node from the disposable Rust SDK checkout. The helper clears `target/test-node/data` and `data/funders` and overwrites account exports under `data/` on startup.
 
-Use a fresh, disposable node and client store for migration validation. v0.16 stores and
-exports do not carry over to v0.17, and packages now use format `[7, 0, 0]`. Keep real keys
-and state outside the test script's data directory: the script wipes its disposable data
-on startup. Rebuild all contract packages with the v0.17 toolchain.
+### Run the counter on loopback
 
-The MAST wire version remains `[0, 0, 4]`; rebuild packages with `cargo-miden` 0.11.0 / SDK 0.15.0.
+Run `./scripts/start-test-node.sh --install-only` and follow the [startup sequence](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/scripts/start-test-node.sh#L172-L328) manually. Set `MIDEN_VERIFICATION_BASE_FEE=0` for `gen-genesis` and pass `--verification-base-fee 0` to `miden-genesis build`. Skip `miden-remote-prover` and point `--tx-prover.url` at an unused loopback port. The ntx-builder may warn that the prover is unreachable. `ClientBuilder::for_localhost()` proves both counter transactions locally.
 
-The simplest path is the client's `make start-node` target, which runs the bundled `scripts/start-test-node.sh` helper: it installs the node binaries (pinned to your `Cargo.lock`), generates genesis, bootstraps each component, and starts the split topology for you:
+### Run the full node stack
 
-```bash
-# From a checkout of the miden-client repo pinned to your client version:
-make start-node              # foreground, streams logs; Ctrl+C stops
-# or
-make start-node-background   # returns once RPC is ready (used by CI)
-```
-
-This brings up the four-component topology and exposes the RPC on `127.0.0.1:57291` (the client default, `MIDEN_NODE_PORT`). The v0.17 helper defaults to a verification base fee of 500 and disables the account allowlist for local tests. For a fee-free validation run:
+For network transactions, include the [transaction prover](https://github.com/0xMiden/node/blob/v0.18.4/bin/remote-prover/src/server/mod.rs#L68). It listens on all IPv4 interfaces (`0.0.0.0:50051`), so run the full helper in a network-isolated environment.
 
 ```bash
+./scripts/start-test-node.sh --print-rev
 MIDEN_VERIFICATION_BASE_FEE=0 make start-node-background
 ```
 
-For fee-charging validation, fund accounts with the native fee asset before submission. To test account registration, set `MIDEN_ACCOUNT_ALLOWLIST=1`; the helper starts the funding service and requires a nonzero base fee. See the released client's [start-test-node.sh](https://github.com/0xMiden/rust-sdk/blob/v0.17.2/scripts/start-test-node.sh) for the matching commands.
+The first command prints the node cache key, which starts with `v0.18.4-bins`. The second installs the matching binaries with `cargo install --locked` and returns once the RPC is ready at `http://127.0.0.1:57291`. For foreground logs, use `MIDEN_VERIFICATION_BASE_FEE=0 make start-node` instead.
 
-If you run the node binaries directly instead of via `make start-node`, the shape is below. Treat it as a reference skeleton, not a copy-paste recipe: it omits details the script handles for you (it does not show generating the genesis config the validator bootstraps from, and it leaves validator keys, the batch-builder wallet ID, and the shared network-tx auth header as values you must supply). Verify every subcommand and flag against `--help` for your node version, or just use `make start-node`.
+The helper starts the components in this order.
 
-```bash
-# 0. Build the genesis block ONCE with the dedicated `genesis` subcommand.
-#    (The accounts.toml and .mac files it consumes are produced by the client's `gen-genesis` binary:
-#     cargo build --release -p test-node-genesis --bin gen-genesis
-#     MIDEN_VERIFICATION_BASE_FEE="$VERIFICATION_BASE_FEE" ./target/release/gen-genesis <data>/genesis-config)
-#    Set VERIFICATION_BASE_FEE consistently here and below (500, or 0 for fee-free tests).
-#    Generate the matching SIGNING_KEY, VALIDATOR_PUBLIC_KEY and ENCRYPTION_KEY
-#    with `miden-validator keygen` before genesis.
-miden-validator genesis \
-  --genesis-block-directory <data>/genesis --accounts-directory <data>/accounts \
-  --accounts-config <data>/genesis-config/accounts.toml \
-  --native-faucet <data>/genesis-config/native_faucet.mac \
-  --funding-account <data>/genesis-config/funding_account.mac \
-  --verification-base-fee "$VERIFICATION_BASE_FEE" \
-  --timestamp "$(date +%s)" --validator.key "$VALIDATOR_PUBLIC_KEY"
+1. [Build genesis](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/scripts/start-test-node.sh#L202-L218) once with `miden-genesis build`. Bootstrap the validator, node and ntx-builder with `--genesis` pointing to the same `genesis.dat`.
+2. [Start the validator](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/scripts/start-test-node.sh#L258-L264) with `--recovery.url` pointing to the sequencer RPC, `--signing-key.hex`, `--encryption-key.hex` and `--storage-key.file`. The bundled `scripts/testdata/insecure-golden-storage-key/storage-key.bundle` is for disposable local tests only.
+3. Once the validator is ready, deploy the fee collector even on a fee-free chain. Start the sequencer with its batch-builder wallet ID, then the transaction prover and ntx-builder.
 
-# 1. Bootstrap each component from that genesis block. All three take --genesis.
-#    Create each component's data directory first -- they open their SQLite DB
-#    directly and do not mkdir it for you.
-miden-validator   bootstrap --data-directory <data>/validator   --genesis <data>/genesis/genesis.dat
-miden-node        bootstrap --data-directory <data>/node        --genesis <data>/genesis/genesis.dat
-miden-ntx-builder bootstrap --data-directory <data>/ntx-builder --genesis <data>/genesis/genesis.dat
-
-# 2. Start the components in order: validator, then sequencer (which carries the RPC)
-#    and prover, then ntx-builder. The sequencer and ntx-builder must agree on the
-#    network-tx auth header or the sequencer rejects the ntx-builder's transactions.
-#    The validator requires signing, encryption and threshold storage-key material.
-miden-validator start --listen 127.0.0.1:50101 --data-directory <data>/validator \
-  --signing-key.hex "$SIGNING_KEY" --encryption-key.hex "$ENCRYPTION_KEY" \
-  --storage-key.epoch <64 hex chars> \
-  --storage-key.setup-context  <keydir>/setup-context.wire \
-  --storage-key.public-key-set <keydir>/public-key-set.wire \
-  --storage-key.secret-share   <keydir>/secret-share.wire
-
-# Wait for the validator, then deploy the fee collector even on a fee-free chain.
-miden-node fee-collector create --data-directory <data>/node
-miden-node fee-collector deploy --data-directory <data>/node --validator.url http://127.0.0.1:50101
-
-miden-node sequencer --rpc.listen 127.0.0.1:57291 --data-directory <data>/node \
-  --validator.url http://127.0.0.1:50101 --ntx-builder.url http://127.0.0.1:50301 \
-  --block.interval 3s --batch.interval 1s \
-  --rpc.network-tx-auth-header-value "$NETWORK_TX_AUTH" \
-  --batch.builder.wallet-account-id "$BATCH_BUILDER_WALLET" \
-  --disable-account-allowlist
-
-miden-remote-prover --kind=transaction --port=50051 --timeout 300s --capacity 8
-
-miden-ntx-builder start --listen 127.0.0.1:50301 --rpc.url http://127.0.0.1:57291 \
-  --tx-prover.url http://127.0.0.1:50051 --tx-prover.timeout 300s --data-directory <data>/ntx-builder \
-  --rpc.auth-header-value "$NETWORK_TX_AUTH" --max-cycles $((1 << 18))
-```
-
-Things here bite hard if you skip them:
-
-- **The validator will not start without threshold storage-key material.** The client vendors insecure development fixtures for exactly this at `scripts/testdata/insecure-golden-storage-key/`. Never use those outside a local test node.
-- **v0.17 requires a fee collector and batch-builder wallet ID.** Deploy the collector after the validator is ready and before starting the sequencer, including on fee-free chains. The old `--rpc.rate-limit.*` flags are gone.
-- **Account admission is enforced by default.** The skeleton uses `--disable-account-allowlist` for local tests; use the helper's allowlist mode when testing registration.
-- **Fee-charging network transactions need the longer proving timeout.** The released helper uses 300s and prover capacity 8 so ntx-builder retries can complete.
-- **Start ordering matters.** The script waits up to 30 seconds for the validator, deploys the fee collector, sleeps ~2s after starting the sequencer and prover, then starts ntx-builder and polls the RPC socket for up to 60 seconds.
-
-Stop only the test infrastructure you started, using `make stop-node` in that client checkout.
+For fee-charging validation, omit `MIDEN_VERIFICATION_BASE_FEE=0` (default base fee 500) and fund the accounts with the local chain's native fee asset. The helper disables the account allowlist by default. `MIDEN_ACCOUNT_ALLOWLIST=1` enables registration and the funding service. It requires a nonzero base fee and ports 50100 and 50401.
 
 ### Private notes need a separate service
 
-`ClientBuilder::for_localhost()` configures **no note transport**. Private-note flows against a local node therefore silently do nothing until you both run the transport service (`make start-note-transport`, which uses `miden-note-transport` from `0xMiden/node` in v0.17) and point the client at it:
+Skip this step for the public counter note. `ClientBuilder::for_localhost()` configures no note transport. For private notes, run `make start-note-transport-background` from the same Rust SDK checkout after the node is ready. The [transport helper](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/scripts/start-note-transport.sh) uses the matching node 0.18.4 binary, starts with an empty database and listens on port 57292.
+
+In Step 2, add this call after `ClientBuilder::for_localhost()` on both clients.
 
 ```rust
-.note_transport(Arc::new(GrpcNoteTransportClient::new(url, timeout_ms)))
+.note_transport(Arc::new(
+    miden_client::note_transport::grpc::GrpcNoteTransportClient::new(
+        "http://127.0.0.1:57292".to_string(),
+        10_000,
+    ),
+))
 ```
 
-In v0.17, relay private notes with `send_private_note_with_proof(note, &address, inclusion_proof)` after their creating transaction is committed and synced. `sync_state()` can log transport errors and still succeed, so verify delivery separately.
-
-Keep the RPC and note transport on the same stable v0.17 release line. Use fresh state when changing protocol versions or genesis.
+After the creating transaction commits and the sender syncs, call `send_private_note_with_proof(note, &address, inclusion_proof)`. Check receipt separately. `sync_state()` logs transport failures and continues chain sync.
 
 ## Step 2: Add a localhost client helper
 
-Add a `setup_local_client()` function to whichever helper module in your integration / test harness already hosts the network `setup_client()` equivalent. Name and location are up to you -- adjust to your repo's layout.
-
-`.sqlite_store(..)` is **not** an inherent `ClientBuilder` method -- it comes from an extension trait in the `miden-client-sqlite-store` crate. You must bring it into scope or the call fails to compile (method not found):
-
-```rust
-use miden_client_sqlite_store::ClientBuilderSqliteExt; // required for .sqlite_store(..)
-```
+Add `setup_local_client()` alongside `setup_client()` in `integration/src/helpers.rs`. Reuse its imports, including `miden_client_sqlite_store::ClientBuilderSqliteExt` for `.sqlite_store(..)`. The template enables the `tonic` feature of `miden-client`.
 
 ```rust
 pub async fn setup_local_client() -> Result<ClientSetup> {
-    let endpoint = Endpoint::localhost();          // http://localhost:57291
-    let timeout_ms = 10_000;                        // DEFAULT_GRPC_TIMEOUT_MS
+    let data = std::path::PathBuf::from(std::env::var("TEST_DATA")?);
+    let keystore = Arc::new(
+        FilesystemKeyStore::new(data.join("local-keystore"))
+            .context("Failed to initialize local keystore")?,
+    );
 
-    // `.rpc()` uses the client AS PROVIDED. Wrap it, or you silently lose
-    // response verification. (`.grpc_client(&endpoint, Some(timeout_ms))` and the
-    // `for_*` constructors wrap for you.)
-    let rpc_client = Arc::new(VerifyingRpcClient::new(GrpcClient::new(&endpoint, timeout_ms)));
-
-    let keystore_path = std::path::PathBuf::from("../local-keystore");
-    let keystore = Arc::new(FilesystemKeyStore::new(keystore_path)
-        .context("Failed to initialize local keystore")?);
-
-    let store_path = std::path::PathBuf::from("../local-store.sqlite3");
-
-    let client = ClientBuilder::new()
-        .rpc(rpc_client)
-        .sqlite_store(store_path)
+    let client = ClientBuilder::for_localhost()
+        .sqlite_store(data.join("local-store.sqlite3"))
         .authenticator(keystore.clone())
         .build()
         .await
@@ -165,44 +90,42 @@ pub async fn setup_local_client() -> Result<ClientSetup> {
 }
 ```
 
-Imports: `use miden_client::rpc::{Endpoint, GrpcClient, VerifyingRpcClient};`.
+`for_localhost()` wraps the default gRPC transport in `VerifyingRpcClient`. For a custom endpoint, `.grpc_client(..)` also verifies responses. `.rpc(..)` uses the client as supplied.
 
 **There is no debug-mode switch.** `ClientBuilder::in_debug_mode`, `Client::in_debug_mode`, the `DebugMode` type, the CLI `--debug` flag and the `MIDEN_DEBUG` environment variable do not exist — a `.in_debug_mode(..)` line will not compile. What replaced them is a debug adapter, and it is narrower than it sounds: the CLI has its own `dap` feature that is **not** enabled by default, so a stock `miden-client` binary exposes nothing. Built with it, `--start-debug-adapter <ADDR>` (optionally `--record <FILE>`) is accepted by exactly two commands — `exec` and `consume-notes`. Passing it to `mint`, `transfer`, `swap` or a PSWAP command is an unknown-argument error. MASM print-style debugging goes through the `miden::core::debug` procedures, which print unconditionally, so there is nothing to gate.
 
 `build()` fails with `ClientInitializationError` if **either** the RPC client or the store is missing — they are two independent checks, so supplying only one is not enough.
 
-Use separate paths (`local-keystore/`, `local-store.sqlite3`) to avoid mixing local validation with testnet state.
-
 ## Step 3: Create a local validation binary
 
-Add a local validation binary alongside your existing network validation binary, mirroring its structure but swapping in `setup_local_client()`. Pick any conventional name for it (for example `validate_local`) -- adjust to your repo's binary layout.
+Use `integration/src/bin/increment_count.rs` as the starting point for `integration/src/bin/validate_local.rs`. Change both the import and the call to `setup_local_client`. For the fee-free chain in Step 1, omit the `ensure_accounts_funded` import and call in the local copy. That helper waits for public Testnet faucet notes. Keep the original Testnet binary unchanged.
 
-The binary must:
-1. Call `setup_local_client()` instead of the network setup function
-2. Sync state: `client.sync_state().await?` before the first submission to obtain genesis, the chain tip, encryption keys, and `ProtocolConfig`. The native fee asset comes from this configuration.
+Keep the following steps in the local binary.
+1. Call `setup_local_client()` with `TEST_DATA` set as in Step 4
+2. Call `client.sync_state().await?` before the first submission to obtain genesis, the chain tip and `ProtocolConfig`. The native fee asset comes from this configuration.
 3. Build contracts (same as the existing binary)
 4. Create accounts, create notes, submit transactions
 5. Sync again after each transaction submission
-6. Wait for transaction inclusion (poll `sync_state` until account state updates)
+6. Use `wait_for_commit` for each submitted transaction ID. It polls `sync_state` and reports discarded transactions and timeouts. A pending local account update does not establish commitment.
 7. Verify final state matches MockChain test expectations
 8. Print clear pass/fail for each verification step
 
-Key differences from the network binary:
-- Localhost endpoint (port 57291)
-- Separate keystore and store paths
-- Must handle block production timing (sync + wait between submissions)
-
 ## Step 4: Run and Verify
 
-Ensure clean client state before running (the node should already be clean from Step 1):
+From the template root, use fresh local paths for this genesis. Run the binary from `integration/` so its relative contract paths resolve.
+
 ```bash
-# Use fresh disposable paths; preserve any real keys/state before resetting them.
-cargo run --bin <your-local-validation-binary> --release
+TEST_DATA="$(mktemp -d)" || exit 1
+export TEST_DATA
+cd integration
+cargo run --bin validate_local --release
 ```
+
+The sender publishes the increment note. The counter consumes it in a separate transaction. After both commit, the counter must read `1`.
 
 ### Verification Checklist
 
-- [ ] `sync_state()` succeeds (node reachable, no version mismatch)
+- [ ] `sync_state()` succeeds against the expected genesis
 - [ ] Account creation succeeds (account appears after sync)
 - [ ] Note publication succeeds (transaction accepted by node)
 - [ ] Note consumption succeeds (state transitions as expected)
@@ -212,37 +135,29 @@ cargo run --bin <your-local-validation-binary> --release
 
 ## Step 5: Inspect Node Logs
 
-Run the node with verbose logging. The helper script honors `RUST_LOG` and writes a per-component log file per service; if you launch the binaries directly, set it on the process you want to inspect (the sequencer carries the RPC):
-
-```bash
-RUST_LOG=info make start-node
-# or, running the sequencer directly:
-RUST_LOG=info miden-node sequencer --rpc.listen 127.0.0.1:57291 --data-directory <data>/node \
-  --validator.url http://127.0.0.1:50101 --ntx-builder.url http://127.0.0.1:50301 \
-  --block.interval 3s --batch.interval 1s \
-  --rpc.network-tx-auth-header-value "$NETWORK_TX_AUTH" \
-  --batch.builder.wallet-account-id "$BATCH_BUILDER_WALLET" --disable-account-allowlist
-```
+In the Rust SDK checkout, inspect `target/test-node/data/logs/`. The helper writes separate files such as `bootstrap.log`, `validator.log`, `sequencer.log` and `ntx-builder.log`. Set `RUST_LOG` before starting the helper to change verbosity.
 
 Look for:
 - Transaction acceptance/rejection messages
 - Block production confirmations
 - Error or warning lines
 
+For a manual run, stop only the processes you started. For the SDK helper, use `make stop-note-transport` if you started the transport, then `make stop-node` in the same disposable checkout. The stop scripts use PID files and fall back to matching the checkout's installed binary paths.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | `Unavailable` RPC error | Node not running or wrong port | Start node, verify the sequencer's RPC is listening on 57291 |
-| `RpcError::AcceptHeaderError` / "The node rejected the request due to a version mismatch." | Node and client crate versions differ | Run the node version resolved by your client's `Cargo.lock`. The version and genesis commitment are negotiated at connect via the `accept` header and a mismatch is rejected; there is no mixed-version mode |
-| `miden-validator start` exits immediately | Missing validator or threshold storage-key material | Pass `--signing-key.hex`, `--encryption-key.hex`, and all four `--storage-key.*` flags; for a local test node use the vendored `scripts/testdata/insecure-golden-storage-key/` fixtures |
-| Unknown-argument error on `bootstrap` | Using the old flag names | Genesis is its own `miden-validator genesis` step with `--accounts-config`, `--native-faucet`, `--funding-account`, fee, timestamp and validator-key flags, and all three `bootstrap` commands take `--genesis <path>` (not `--file`, not `--genesis-config-file`) |
-| Unknown `--rpc.rate-limit.*` argument | Removed v0.16 CLI flags | Remove them and use the v0.17 launch commands above |
+| `RpcError::AcceptHeaderError` | Unsupported media type or missing or mismatched genesis | Check the endpoint, genesis and client store. A fresh node needs a matching client store. |
+| Sync stops at a validator configuration change | Client or node cannot follow the quorum change | Use client 0.19.1 with node 0.18.4 and verify that sync advances across the change via `SyncChainMmrV2` |
+| `miden-validator start` exits immediately | Missing recovery URL or validator key material | Check the helper's `--recovery.url` and `--storage-key.file` arguments and the validator log |
+| Bootstrap rejects a flag | Mixed node binaries or genesis commands | Check `--print-rev` and use the helper's `miden-genesis build` and `bootstrap --genesis` sequence |
 | Sequencer fails to start | Missing fee collector or batch-builder wallet ID | Create and deploy the fee collector, then pass `--batch.builder.wallet-account-id` |
 | Account creation rejected by allowlist | Registration required | Use `MIDEN_ACCOUNT_ALLOWLIST=1` to test registration, or disable the allowlist for ordinary local validation |
-| Private notes never arrive | No note transport configured | `ClientBuilder::for_localhost()` sets none — run `make start-note-transport` and pass `.note_transport(..)` |
-| Transaction rejected | Invalid proof or state | Check contract code, reset node data, try again |
+| Private notes never arrive | No note transport configured | `ClientBuilder::for_localhost()` sets none — run `make start-note-transport-background` and pass `.note_transport(..)` |
+| Transaction rejected | Invalid proof or state | Check the transaction inputs, contract code and sequencer log before retrying |
 | Account not found after creation | Haven't synced | Call `sync_state()` after account creation |
-| Store errors or deserialization failures | Stale state from previous session (or artifacts from an earlier protocol version, which do not round-trip) | Preserve real keys/state, then use fresh disposable node and client paths with matching v0.17 genesis |
+| Store errors or deserialization failures | Stale state from previous session (or artifacts from an earlier protocol version, which do not round-trip) | Preserve the existing data and use fresh disposable paths for a matching genesis |
 | `.sqlite_store(..)` does not compile | Extension trait not in scope | `use miden_client_sqlite_store::ClientBuilderSqliteExt;` |
 | Block not produced | Node produces blocks on the sequencer's configured cadence | Submit a transaction; check the sequencer's `--block.interval` (and `--batch.interval`) settings, or consult `miden-node sequencer --help` |

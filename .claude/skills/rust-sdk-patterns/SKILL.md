@@ -5,7 +5,7 @@ description: Complete guide to writing Miden smart contracts with the Rust SDK. 
 
 # Miden Rust SDK Patterns
 
-Targets contract SDK `miden` 0.15.0 and `cargo-miden` / `midenc` 0.11.0 for Miden v0.17.
+The contract crates use `miden` 0.15.0. The `0.17.0` midenup channel provides `cargo-miden` and `midenc` 0.11.0.
 See `rust-sdk-source-guide` for the compatible host dependencies and tagged sources.
 
 ## Three Contract Types
@@ -106,6 +106,7 @@ miden = { version = "0.15.0" }
 
 [build-dependencies]
 miden-sdk-build-script-support = { version = "0.15.0" }
+syn = { version = "2", features = ["visit-mut"] }
 ```
 
 Contracts build on `nightly-2026-09-01` with target `wasm32-wasip2`. Use the midenup / cargo-miden command documented in this repository's `README.md` and `CLAUDE.md`; the local `build.rs` calls `miden_sdk_build_script_support::prepare_package_cache()` so source dependencies are available to the SDK macros during Cargo checks and IDE analysis.
@@ -307,6 +308,7 @@ The `[dependencies]` entry is required. A component's WIT is embedded in its com
 ```toml
 [build-dependencies]
 miden-sdk-build-script-support = { version = "0.15.0" }
+syn = { version = "2", features = ["visit-mut"] }
 ```
 
 ```rust

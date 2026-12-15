@@ -29,7 +29,7 @@ else
 fi
 
 # Run build once, capturing output
-BUILD_OUTPUT=$($BUILD_CMD --manifest-path "$CARGO_TOML" --release 2>&1)
+BUILD_OUTPUT=$(cd "$CONTRACT_DIR" && $BUILD_CMD --release 2>&1)
 BUILD_EXIT=$?
 
 if [[ $BUILD_EXIT -eq 0 ]]; then

@@ -10,21 +10,24 @@ Before getting started, ensure you have the following prerequisites:
 
 2. **Install midenup toolchain** - Follow the installation instructions at: <https://github.com/0xMiden/midenup>
 
-This template targets Miden v0.17. Install the toolchain selected by
-`miden-toolchain.toml`:
+The integration crate targets Miden v0.19 on Rust 1.100.1. Contracts use the
+0.17.0 toolchain selected by `miden-toolchain.toml` and the Rust nightly pinned
+in `contracts/rust-toolchain.toml`. From the project root, install the contract
+tools and add `cargo-miden` to your shell's `PATH`.
 
 ```bash
-midenup install 0.17.0
+midenup install
+export PATH="$(midenup show home)/opt:$PATH"
 ```
 
-When upgrading from v0.16, rebuild contract packages and start with a fresh
-client store. See the [v0.17 migration guide](https://docs.miden.xyz/builder/migration).
+For existing projects, see the [migration guide](https://docs.miden.xyz/builder/migration).
 
 ## **Structure**
 
 ```text
 miden-project/
 ├── contracts/                   # Each contract as individual crate
+│   ├── rust-toolchain.toml      # Rust nightly for contracts
 │   ├── counter-account/         # Example: Counter account contract
 │   └── increment-note/          # Example: Increment note contract
 ├── integration/                 # Integration crate (scripts + tests)
@@ -35,7 +38,7 @@ miden-project/
 │   │   └── lib.rs
 │   └── tests/                   # Test files
 ├── Cargo.toml                   # Workspace root
-└── rust-toolchain.toml          # Temporary Rust toolchain specification
+└── rust-toolchain.toml          # Rust toolchain for the integration crate
 ```
 
 ## **Design Philosophy**
@@ -71,7 +74,14 @@ To create a new contract crate, run the following command from the workspace roo
 miden new --account contracts/my-account
 ```
 
-This will scaffold a new contract crate inside the `contracts/` directory with all the necessary boilerplate.
+Keep the contract separate from the integration workspace. If `miden new` adds
+`contracts/my-account` to `[workspace].members` in the root `Cargo.toml`, remove that entry.
+In `contracts/my-account/Cargo.toml`, add the following line under `[build-dependencies]`
+so the SDK macros can use `syn::visit_mut`.
+
+```toml
+syn = { version = "2", features = ["visit-mut"] }
+```
 
 ## **Adding Binaries for On-Chain Interactions**
 
@@ -94,12 +104,9 @@ Tests are located in `integration/tests/`. To add a new test:
 ### Compile a Contract
 
 ```bash
-# Compile a specific contract
-miden build --manifest-path contracts/counter-account/Cargo.toml
-
-# Or navigate to the contract directory
+# Run the build from the contract directory so rustup selects the pinned nightly
 cd contracts/counter-account
-miden build
+miden build --release
 ```
 
 Each contract also has a thin `build.rs` that delegates to

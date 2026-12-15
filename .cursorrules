@@ -13,7 +13,8 @@ This is a Miden smart contract project using the Rust SDK and compiler.
 Do not use `cargo build` to build contracts. Build contracts with `cargo miden build`:
 
 ```sh
-cargo miden build --manifest-path contracts/<name>/Cargo.toml --release
+cd contracts/<name>
+cargo miden build --release
 ```
 
 Run integration tests from the workspace root:

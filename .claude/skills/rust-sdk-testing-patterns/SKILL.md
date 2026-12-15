@@ -5,11 +5,8 @@ description: Guide to testing Miden smart contracts with MockChain. Covers test 
 
 # Miden Testing Patterns (MockChain)
 
-These patterns target this repository's current v17 host line. `integration/Cargo.toml` lower-bounds
-`miden-client` / `miden-client-sqlite-store` at `0.17.0`, `miden-standards` / `miden-testing` at
-`0.17.0`, and `miden-mast-package` at `0.35.0`; `Cargo.lock` currently resolves client/sqlite to
-`0.17.2`, protocol/standards/testing to `0.17.1`, and package crates such as
-`miden-mast-package` to `0.35.0`.
+The integration crate uses Rust 1.100.1. The workspace lockfile resolves client and SQLite
+to `0.19.1`, protocol, standards and testing to `0.19.0`, and `miden-mast-package` to `0.36.7`.
 
 `MockChain` and its builders live in `miden-testing`. This project depends on `miden-testing`
 directly; other repos may alternatively use the `miden_client::testing` re-export behind the client's
@@ -399,7 +396,7 @@ For live notes, [increment_count.rs](../../../integration/src/bin/increment_coun
 Publish with `TransactionRequestBuilder::own_output_notes(vec![note.clone()])`, and consume with
 `input_notes([(note.clone(), None)])`. Sync before execution to obtain `ProtocolConfig`, and
 fund/register live accounts as required by the network. Historical tutorial snippets need
-these v0.17 adaptations before reuse.
+these adaptations before reuse.
 
 ## Asset-Bearing Note Example
 
@@ -417,11 +414,14 @@ The faucet must be set up first (see Step 3) and the sender wallet must hold suf
 ## Key Dependencies
 
 ```toml
-miden-client = { version = "0.17.0", features = ["tonic"] }
-miden-client-sqlite-store = { version = "0.17.0", package = "miden-client-sqlite-store" }
-miden-standards = { version = "0.17.0", features = ["testing"] }
-miden-testing = "0.17.0"
-miden-mast-package = { version = "0.35.0", default-features = false }
+[dependencies]
+miden-client = { version = "0.19.1", features = ["tonic"] }
+miden-client-sqlite-store = { version = "0.19.1", package = "miden-client-sqlite-store" }
+miden-standards = { version = "0.19.0", features = ["testing"] }
+miden-mast-package = { version = "0.36.7", default-features = false }
+
+[dev-dependencies]
+miden-testing = "0.19.0"
 ```
 
 The contracts a test builds depend on the guest SDK `miden = { version = "0.15.0" }` and matching

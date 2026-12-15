@@ -76,27 +76,18 @@ pub async fn setup_client() -> Result<ClientSetup> {
 pub fn build_project_in_dir(dir: &Path, release: bool) -> Result<Package> {
     let profile = if release { "--release" } else { "--debug" };
     let profile_name = if release { "release" } else { "debug" };
-    let manifest_path = dir.join("Cargo.toml");
-    let artifact_path = dir
-        .join("target")
+    let output = Path::new("target")
         .join("miden")
         .join(profile_name)
         .join("out.masp");
 
-    let args = vec![
-        profile.to_string(),
-        "-o".to_string(),
-        artifact_path.display().to_string(),
-        "--manifest-path".to_string(),
-        manifest_path.display().to_string(),
-    ];
-
-    let status = miden_build(args).context("Failed to compile project")?;
+    let status = miden_build(dir, profile, &output).context("Failed to compile project")?;
 
     if !status.success() {
         bail!("Failed to compile project package. See output for details.");
     }
 
+    let artifact_path = dir.join(output);
     let package_bytes = std::fs::read(&artifact_path).context(format!(
         "Failed to read compiled package from {}",
         artifact_path.display()
@@ -257,7 +248,7 @@ pub async fn wait_for_commit(
     }
 }
 
-fn miden_build(args: impl IntoIterator<Item = String>) -> anyhow::Result<std::process::ExitStatus> {
+fn miden_build(dir: &Path, profile: &str, output: &Path) -> Result<std::process::ExitStatus> {
     let mut cmd = match std::env::var_os("MIDENUP_HOME") {
         Some(_) => std::process::Command::new("miden"),
         None => match std::env::var_os("CARGO_MIDEN") {
@@ -275,7 +266,14 @@ fn miden_build(args: impl IntoIterator<Item = String>) -> anyhow::Result<std::pr
             }
         },
     };
-    cmd.arg("build").args(args);
+    // Let rustup select the contract toolchain instead of inheriting the host's Cargo.
+    cmd.current_dir(dir)
+        .env_remove("CARGO")
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .arg("build")
+        .arg(profile)
+        .arg("-o")
+        .arg(output);
 
     let mut child = cmd
         .spawn()

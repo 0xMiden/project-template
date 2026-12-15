@@ -14,7 +14,8 @@ This is a Miden smart contract project using the Rust SDK and compiler.
 
 Contracts are built individually with cargo-miden (not `cargo build`):
 ```
-cargo miden build --manifest-path contracts/<name>/Cargo.toml --release
+cd contracts/<name>
+cargo miden build --release
 ```
 
 Each contract has a thin `build.rs` that calls `miden-sdk-build-script-support` to populate the
@@ -67,5 +68,5 @@ For complex applications beyond basic patterns (multi-contract apps, novel note 
 
 After modifying contract code, always:
 1. Write tests alongside contracts; tests are the primary verification, builds are the secondary check
-2. Build the contract: `cargo miden build --manifest-path contracts/<name>/Cargo.toml --release`
-3. Run tests: `cargo test -p integration --release`
+2. Run `cargo miden build --release` from the contract directory to use its pinned nightly.
+3. Run `cargo test -p integration --release` from the workspace root.
