@@ -96,8 +96,13 @@ client/protocol versions above.
 
 Rebuild `.masp` packages with this toolchain (package format `7.0.0`). v0.16 proofs, stores,
 account/note exports and serialized requests cannot be reused. Client, node, remote prover and
-note transport must all support the v0.19 protocol. Preserve real keys and consume pending
-private notes before planning a store migration; do not blindly reset a user's state.
+note transport must all support the v0.19 protocol.
+
+For the v0.17 to v0.19 transition, start with a separate demo store and keystore.
+The [client's RPC limits format changed](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/CHANGELOG.md#L51).
+A synced v0.17 store can fail to load before the first sync. Preserve the original
+store, keys, exports and private note data. Account for pending private notes before
+migrating a real store. Never reset a store on a decoding error.
 
 ### Host VM and proof integrations
 

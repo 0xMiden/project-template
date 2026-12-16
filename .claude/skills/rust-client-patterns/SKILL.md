@@ -27,7 +27,7 @@ Use the stable v0.19 release family below. These are Cargo caret requirements;
 retain a lockfile for reproducible applications (or use `=` for exact pins):
 
 ```toml
-miden-client              = "0.19.1"
+miden-client              = { version = "0.19.1", features = ["tonic"] }
 miden-client-sqlite-store = "0.19.1"
 miden-protocol            = "0.19.0"
 miden-standards           = "0.19.0"

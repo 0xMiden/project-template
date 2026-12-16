@@ -1,7 +1,8 @@
 //! Common helper functions for scripts and tests
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
+    process::Command,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -44,16 +45,14 @@ pub struct ClientSetup {
 /// Returns an error if RPC connection fails, keystore initialization fails,
 /// or client building fails
 pub async fn setup_client() -> Result<ClientSetup> {
-    // Initialize keystore
-    let keystore_path = std::path::PathBuf::from("../keystore");
-
-    let keystore =
-        Arc::new(FilesystemKeyStore::new(keystore_path).context("Failed to initialize keystore")?);
-
-    let store_path = std::path::PathBuf::from("../store.sqlite3");
+    // Keep the demo separate from older clients' stores and keys.
+    let data = Path::new(".miden-demo-v0.19");
+    let keystore = Arc::new(
+        FilesystemKeyStore::new(data.join("keystore")).context("Failed to initialize keystore")?,
+    );
 
     let client = ClientBuilder::for_testnet()
-        .sqlite_store(store_path)
+        .sqlite_store(data.join("store.sqlite3"))
         .authenticator(keystore.clone())
         .build()
         .await
@@ -249,22 +248,24 @@ pub async fn wait_for_commit(
 }
 
 fn miden_build(dir: &Path, profile: &str, output: &Path) -> Result<std::process::ExitStatus> {
-    let mut cmd = match std::env::var_os("MIDENUP_HOME") {
-        Some(_) => std::process::Command::new("miden"),
-        None => match std::env::var_os("CARGO_MIDEN") {
-            Some(cargo_miden) => {
-                // The `cargo-miden` binary expects the `miden` subcommand token,
-                // the same as when cargo invokes it as `cargo miden`.
-                let mut cmd = std::process::Command::new(cargo_miden);
-                cmd.arg("miden");
-                cmd
+    let mut cmd = match std::env::var_os("CARGO_MIDEN") {
+        Some(plugin) => {
+            // Resolve relative paths before changing directories, including for nested builds.
+            // A bare command name still uses PATH.
+            let mut plugin = PathBuf::from(plugin);
+            if plugin.is_relative() && plugin.components().count() > 1 {
+                plugin = std::env::current_dir()?.join(plugin);
             }
-            None => {
-                let mut cmd = std::process::Command::new("cargo");
-                cmd.arg("miden");
-                cmd
-            }
-        },
+            let mut cmd = Command::new(&plugin);
+            cmd.env("CARGO_MIDEN", plugin).arg("miden");
+            cmd
+        }
+        None if std::env::var_os("MIDENUP_HOME").is_some() => Command::new("miden"),
+        None => {
+            let mut cmd = Command::new("cargo");
+            cmd.arg("miden");
+            cmd
+        }
     };
     // Let rustup select the contract toolchain instead of inheriting the host's Cargo.
     cmd.current_dir(dir)

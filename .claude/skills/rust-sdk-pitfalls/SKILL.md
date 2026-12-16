@@ -823,7 +823,7 @@ valid package cache bypasses that requirement.
   imports are rejected.
 - **`debug.*` decorators are gone.** `debug.stack.4`, `debug.mem`, `debug.local.0.2` and
   `debug.adv_stack.4` are rejected by the parser. The replacement is the `miden::core::debug`
-  module (`miden-vm:v0.35.0:crates/lib/core/asm/debug.masm`), exporting `print_stack`, `print_mem`,
+  module ([host VM v0.36.7](https://github.com/0xMiden/miden-vm/blob/v0.36.7/crates/lib/core/asm/debug.masm#L37-L142)), exporting `print_stack`, `print_mem`,
   `print_mem_addr`, `print_mem_all`, `print_adv_stack`, `print_adv_stack_all`, `print_adv_map_all`,
   `print_adv_map_item`. These are **ordinary procedure calls that print unconditionally**,
   regardless of debug mode, and the ones taking stack inputs consume them — strip them from

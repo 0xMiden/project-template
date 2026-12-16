@@ -76,8 +76,8 @@ The 4th argument is `token_supply: Option<u64>` (an explicit `None` is treated a
 ### 4. Build Contracts
 
 Build contracts **out of process** with the midenup / cargo-miden build command and load the resulting
-`.masp` package in the test. In this repository, `build_project_in_dir(...)` uses `miden` when
-`MIDENUP_HOME` is set, then `CARGO_MIDEN`, then `cargo miden`.
+`.masp` package in the test. In this repository, `build_project_in_dir(...)` honors an explicit
+`CARGO_MIDEN` first. Otherwise it runs `miden` when `MIDENUP_HOME` is set or `cargo miden` when unset.
 
 Do not add `cargo-miden` as a library dependency of a crate that also depends on `miden-client`. The
 build tool is intentionally outside the integration crate's Cargo graph; tests consume the compiled

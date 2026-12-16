@@ -12,23 +12,27 @@ This is a Miden smart contract project using the Rust SDK and compiler.
 
 ## Build & Test
 
-Contracts are built individually with cargo-miden (not `cargo build`):
+Follow the [README setup](README.md#installation) for the pinned compiler. Build
+each contract from its own directory so rustup selects the contract nightly:
 ```
 cd contracts/<name>
-cargo miden build --release
+miden build --release
 ```
 
 Each contract has a thin `build.rs` that calls `miden-sdk-build-script-support` to populate the
 Miden package cache, so plain `cargo check` and IDE analysis resolve dependency packages without
-a manual `cargo miden build` first. The helper needs `cargo miden` on `PATH` (or a binary named
-by the `CARGO_MIDEN` environment variable).
+a manual build first. For plain Cargo or IDE builds, set `CARGO_MIDEN` to the versioned
+plugin from the README or put `cargo-miden` on `PATH`.
 
 Tests run via the workspace:
 ```
 cargo test -p integration --release
 ```
 
-Always build contracts before running tests; tests compile contracts via `build_project_in_dir()`.
+Build changed contracts before testing. Tests also compile contracts via
+`build_project_in_dir()`. An explicit `CARGO_MIDEN` takes
+precedence. Otherwise the helper runs `miden build` with `MIDENUP_HOME` set or
+`cargo miden build` when unset.
 
 ## SDK Quick Reference
 
@@ -68,5 +72,5 @@ For complex applications beyond basic patterns (multi-contract apps, novel note 
 
 After modifying contract code, always:
 1. Write tests alongside contracts; tests are the primary verification, builds are the secondary check
-2. Run `cargo miden build --release` from the contract directory to use its pinned nightly.
+2. Run `miden build --release` from the contract directory to use its pinned nightly.
 3. Run `cargo test -p integration --release` from the workspace root.

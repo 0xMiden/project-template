@@ -21,6 +21,7 @@ node_modules/
 *.iml
 
 # Ignore database and keystore files
+.miden-demo-v0.19/
 store.sqlite3
 keystore/
 local-store.sqlite3

@@ -12,13 +12,29 @@ Before getting started, ensure you have the following prerequisites:
 
 The integration crate targets Miden v0.19 on Rust 1.100.1. Contracts use the
 0.17.0 toolchain selected by `miden-toolchain.toml` and the Rust nightly pinned
-in `contracts/rust-toolchain.toml`. From the project root, install the contract
-tools and add `cargo-miden` to your shell's `PATH`.
+in `contracts/rust-toolchain.toml`. Check for stale `MIDENUP_TOOLCHAIN` or
+`CARGO_MIDEN` overrides before relying on the project pin. From the project
+root, install the contract tools with `midenup install`.
+
+In each new shell, enable managed builds for the integration crate. The helper
+runs `miden build` from the contract directory so midenup selects this project's
+toolchain even after you work on another project.
 
 ```bash
-midenup install
-export PATH="$(midenup show home)/opt:$PATH"
+export MIDENUP_HOME="$(midenup show home)"
+miden midenc --version  # midenc 0.11.0
 ```
+
+For a direct plugin or plain `cargo check`, use the versioned executable.
+The shared `opt` link can change when another project selects its toolchain.
+
+```bash
+export CARGO_MIDEN="$(midenup show home)/toolchains/0.17.0/opt/cargo-miden"
+"$CARGO_MIDEN" miden --version  # cargo-miden 0.11.0
+```
+
+`CARGO_MIDEN` takes precedence. With neither variable set, the integration
+helper runs `cargo miden` for standalone plugin installations.
 
 For existing projects, see the [migration guide](https://docs.miden.xyz/builder/migration).
 
@@ -112,14 +128,21 @@ miden build --release
 Each contract also has a thin `build.rs` that delegates to
 `miden-sdk-build-script-support`, keeping plain `cargo check` and IDE analysis working. The
 helper populates the Miden package cache with the contract's compiled dependencies, so the SDK
-macros resolve them without a manual build. It needs `cargo miden` on `PATH` (or a binary named
-by the `CARGO_MIDEN` environment variable).
+macros resolve them without a manual build. For plain Cargo or IDE builds,
+set `CARGO_MIDEN` as shown above or put `cargo-miden` on `PATH`.
 
 ### Run a Binary
 
-The example uses testnet and stores client state in `store.sqlite3`. It prints
-two account IDs and waits for funding. While it runs, request public funding
-notes for both IDs at the [testnet faucet](https://faucet.testnet.miden.io/).
+The testnet demo creates `integration/.miden-demo-v0.19/` on first use and
+reuses its `store.sqlite3` and `keystore/` on subsequent runs.
+
+**Upgrading from v0.17?** The v0.19 client cannot decode the RPC limits cached
+by a synced v0.17 client. Start with a fresh demo directory. Keep your old
+store, keys, exports and private note data separate. Never delete or overwrite
+them to resolve a decoding error. The demo does not migrate existing accounts.
+
+The example prints two account IDs and waits for funding. While it runs, request
+public funding notes for both IDs at the [testnet faucet](https://faucet.testnet.miden.io/).
 The `funding.rs` helper consumes those notes to pay transaction fees. The example
 then publishes and consumes the increment note, waits for confirmation, and
 checks that the counter is `1`. The MockChain test below needs no network funding.

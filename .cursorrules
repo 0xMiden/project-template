@@ -10,11 +10,11 @@ This is a Miden smart contract project using the Rust SDK and compiler.
 
 ## Build And Test Commands
 
-Do not use `cargo build` to build contracts. Build contracts with `cargo miden build`:
+Follow the README installation steps for the pinned compiler. Build from the contract directory:
 
 ```sh
 cd contracts/<name>
-cargo miden build --release
+miden build --release
 ```
 
 Run integration tests from the workspace root:
