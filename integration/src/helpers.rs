@@ -1,7 +1,8 @@
 //! Common helper functions for scripts and tests
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
+    process::Command,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -44,16 +45,14 @@ pub struct ClientSetup {
 /// Returns an error if RPC connection fails, keystore initialization fails,
 /// or client building fails
 pub async fn setup_client() -> Result<ClientSetup> {
-    // Initialize keystore
-    let keystore_path = std::path::PathBuf::from("../keystore");
-
-    let keystore =
-        Arc::new(FilesystemKeyStore::new(keystore_path).context("Failed to initialize keystore")?);
-
-    let store_path = std::path::PathBuf::from("../store.sqlite3");
+    // Keep the demo separate from older clients' stores and keys.
+    let data = Path::new(".miden-demo-v0.19");
+    let keystore = Arc::new(
+        FilesystemKeyStore::new(data.join("keystore")).context("Failed to initialize keystore")?,
+    );
 
     let client = ClientBuilder::for_testnet()
-        .sqlite_store(store_path)
+        .sqlite_store(data.join("store.sqlite3"))
         .authenticator(keystore.clone())
         .build()
         .await
@@ -76,27 +75,18 @@ pub async fn setup_client() -> Result<ClientSetup> {
 pub fn build_project_in_dir(dir: &Path, release: bool) -> Result<Package> {
     let profile = if release { "--release" } else { "--debug" };
     let profile_name = if release { "release" } else { "debug" };
-    let manifest_path = dir.join("Cargo.toml");
-    let artifact_path = dir
-        .join("target")
+    let output = Path::new("target")
         .join("miden")
         .join(profile_name)
         .join("out.masp");
 
-    let args = vec![
-        profile.to_string(),
-        "-o".to_string(),
-        artifact_path.display().to_string(),
-        "--manifest-path".to_string(),
-        manifest_path.display().to_string(),
-    ];
-
-    let status = miden_build(args).context("Failed to compile project")?;
+    let status = miden_build(dir, profile, &output).context("Failed to compile project")?;
 
     if !status.success() {
         bail!("Failed to compile project package. See output for details.");
     }
 
+    let artifact_path = dir.join(output);
     let package_bytes = std::fs::read(&artifact_path).context(format!(
         "Failed to read compiled package from {}",
         artifact_path.display()
@@ -257,25 +247,34 @@ pub async fn wait_for_commit(
     }
 }
 
-fn miden_build(args: impl IntoIterator<Item = String>) -> anyhow::Result<std::process::ExitStatus> {
-    let mut cmd = match std::env::var_os("MIDENUP_HOME") {
-        Some(_) => std::process::Command::new("miden"),
-        None => match std::env::var_os("CARGO_MIDEN") {
-            Some(cargo_miden) => {
-                // The `cargo-miden` binary expects the `miden` subcommand token,
-                // the same as when cargo invokes it as `cargo miden`.
-                let mut cmd = std::process::Command::new(cargo_miden);
-                cmd.arg("miden");
-                cmd
+fn miden_build(dir: &Path, profile: &str, output: &Path) -> Result<std::process::ExitStatus> {
+    let mut cmd = match std::env::var_os("CARGO_MIDEN") {
+        Some(plugin) => {
+            // Resolve relative paths before changing directories, including for nested builds.
+            // A bare command name still uses PATH.
+            let mut plugin = PathBuf::from(plugin);
+            if plugin.is_relative() && plugin.components().count() > 1 {
+                plugin = std::env::current_dir()?.join(plugin);
             }
-            None => {
-                let mut cmd = std::process::Command::new("cargo");
-                cmd.arg("miden");
-                cmd
-            }
-        },
+            let mut cmd = Command::new(&plugin);
+            cmd.env("CARGO_MIDEN", plugin).arg("miden");
+            cmd
+        }
+        None if std::env::var_os("MIDENUP_HOME").is_some() => Command::new("miden"),
+        None => {
+            let mut cmd = Command::new("cargo");
+            cmd.arg("miden");
+            cmd
+        }
     };
-    cmd.arg("build").args(args);
+    // Let rustup select the contract toolchain instead of inheriting the host's Cargo.
+    cmd.current_dir(dir)
+        .env_remove("CARGO")
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .arg("build")
+        .arg(profile)
+        .arg("-o")
+        .arg(output);
 
     let mut child = cmd
         .spawn()

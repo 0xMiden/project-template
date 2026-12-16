@@ -1,6 +1,6 @@
 ---
 name: rust-client-patterns
-description: Enforce coding conventions for the miden-client Rust codebase (rust-client, sqlite-store). Use when editing, reviewing, or creating Rust code in the miden-client workspace — covers error handling, Store trait methods, the generic Client type, the Keystore super-trait that constrains the ClientBuilder, builder constructors, lazy reader patterns, and `no_std` organization.
+description: Enforce coding conventions for the miden-client Rust codebase (rust-client, sqlite-store). Use when editing, reviewing, or creating Rust code in the miden-client workspace — covers error handling, Store trait methods, the generic Client type, the authenticator and keystore traits, builder constructors, lazy reader patterns, and `no_std` organization.
 ---
 
 # Miden Client Rust Patterns
@@ -8,7 +8,7 @@ description: Enforce coding conventions for the miden-client Rust codebase (rust
 In this template, use the transaction, authentication, and sync guidance in `integration/`.
 The client-internal paths and coding conventions below refer to the upstream `rust-sdk`
 checkout. Keep this project's manifests and build helpers; its lockfile already resolves
-client 0.17.2 and protocol/standards 0.17.1.
+client 0.19.1 and protocol/standards 0.19.0.
 
 The crate ships under `crates/rust-client`, with `crates/sqlite-store` as the
 native persistence backend. Reusable **test utilities** live in
@@ -23,21 +23,21 @@ still published as `miden-client`. The MSRV tracks `rust-toolchain.toml`
 there — copy that channel into the consumer's toolchain file rather than
 hard-coding a number that drifts.
 
-Use the stable v0.17 release family below. These are Cargo caret requirements;
+Use the stable v0.19 release family below. These are Cargo caret requirements;
 retain a lockfile for reproducible applications (or use `=` for exact pins):
 
 ```toml
-miden-client              = "0.17.2"
-miden-client-sqlite-store = "0.17.2"
-miden-protocol            = "0.17.1"
-miden-standards           = "0.17.1"
-miden-tx                  = "0.17.1"
-miden-tx-batch            = "0.17.1"
-miden-assembly            = "0.35.0"
-miden-core                = "0.35.0"
-miden-processor           = "0.35.0"
-miden-prover              = "0.35.0"
-miden-crypto              = "0.35.0"
+miden-client              = { version = "0.19.1", features = ["tonic"] }
+miden-client-sqlite-store = "0.19.1"
+miden-protocol            = "0.19.0"
+miden-standards           = "0.19.0"
+miden-tx                  = "0.19.0"
+miden-tx-batch            = "0.19.0"
+miden-assembly            = "0.36.7"
+miden-core                = "0.36.7"
+miden-processor           = "0.36.7"
+miden-prover              = "0.36.7"
+miden-crypto              = "0.36.7"
 ```
 
 ## Section Headers
@@ -190,15 +190,16 @@ All trait methods use `&self`, not `&mut self`. Implementations must use interio
 
 All update operations must be atomic — if an error occurs partway through, roll back all changes.
 
-For v0.17 custom stores, implement all five account-witness methods:
+Custom stores must implement all five account-witness methods:
 `track_account_witness`, `untrack_account_witness`, `tracked_account_witnesses`,
 `get_account_witness`, and `update_account_witness`. Persist the witnesses in
 `update.account_updates().account_witnesses()` during `apply_state_sync`.
 `StateSyncUpdate::from_parts` also takes a trailing `Option<ProtocolConfig>`;
 `into_parts` returns it as a sixth element. Save a delivered configuration under
 `protocol_config_setting_key(config.to_commitment())` in client settings. Execution
-and note screening depend on it. The transport cursor's encoding also changed;
-do not retain the old eight-byte cursor format.
+and note screening depend on it. The client stores the note transport cursor and covered tags
+together under `NOTE_TRANSPORT_SYNC_STATE_KEY`. The deprecated aggregate cursor methods
+are unused.
 
 ## Client\<AUTH\> Pattern
 
@@ -260,7 +261,7 @@ debugging goes through the `miden::core::debug` procedures, which print
 unconditionally.
 
 What replaced them is a debug adapter, not a flag. The client carries an
-optional `dap` feature (`dap = ["dep:miden-debug", "dep:miden-processor", "std"]`)
+optional `dap` feature (`dap = ["dep:miden-debug", "std"]`)
 backing a `DapProgramExecutor`. The CLI has its **own** `dap` feature
 (`dap = ["dep:miden-debug", "miden-client/dap"]`) which is **not** in its
 `default = []`, so a stock CLI build exposes nothing — enabling the library
@@ -278,7 +279,7 @@ Key management is performed directly on the keystore object (see below), not
 through `Client`. The only key-related accessor on `Client` is
 `authenticator()`, which returns the stored `Option<&Arc<AUTH>>`.
 
-### `Keystore` super-trait
+### `Keystore` and transaction signing
 
 `Keystore` (in `miden_client::keystore`) extends `TransactionAuthenticator`
 and adds the unified key-management surface:
@@ -310,10 +311,9 @@ and associates it with the given account — there is no separate "insert key" +
 successful account export may therefore contain no signing keys; inspect the
 key count instead of treating export success as proof that the account can sign.
 
-The `Keystore` bound reaches the client via the builder: the `ClientBuilder`
-is constrained by `BuilderAuthenticator`, a marker super-trait defined as
-`Keystore + 'static` (and additionally `From<FilesystemKeyStore>` under the
-`std` feature).
+`ClientBuilder` accepts any `TransactionAuthenticator + 'static` through the blanket
+implementation of `BuilderAuthenticator`. Use `Keystore` when the application also
+needs key management.
 
 ### Builder Pattern
 
@@ -351,7 +351,7 @@ the client from the configured components):
 ```rust
 let client = ClientBuilder::for_testnet()
     .store(store)                        // Arc<dyn Store>
-    .authenticator(Arc::new(keystore))   // accepts any AUTH: BuilderAuthenticator (i.e. Keystore + 'static)
+    .authenticator(Arc::new(keystore))   // TransactionAuthenticator + 'static
     .build()
     .await?;
 ```
@@ -405,7 +405,7 @@ including on a zero-fee chain:
 
 ```rust
 use miden_client::account::component::{FeeConversionInfo, MultisigAuthArgs};
-use miden_protocol::crypto::SequentialCommit;
+use miden_client::transaction::TransactionRequestBuilder;
 
 client.sync_state().await?;
 let bound_block = client.get_sync_height().await?;
@@ -417,21 +417,19 @@ let fee_faucet_id = client
     .faucet_id();
 let auth_args = MultisigAuthArgs::new(bound_block, salt) // fresh random salt per proposal
     .with_conversion_info(FeeConversionInfo::one_to_one(fee_faucet_id));
-let auth_arg = auth_args.to_commitment();
 let request = TransactionRequestBuilder::new()
-    .block_numbers([bound_block])
-    .auth_arg(auth_arg)
-    .extend_advice_map([(auth_arg, auth_args.to_elements())])
+    .auth_args(&auth_args)
     .build()?;
 ```
 
-`SequentialCommit` needs a direct `miden-protocol` dependency. Keep the same auth
-args and request for all approvers, authenticate the bound block, and execute at
-each client's current tip. Use `with_approval_expiration_delta` to limit the
-approval window; transaction expiration alone does not do that. Do not replace
-these args with `fee_conversion_salt`: that method still builds a two-word
-preimage, while v0.17 multisig expects three words. It may compile and fail only
-during execution. Setting `fee_conversion_salt` also clears an explicit auth arg.
+Use the same auth args and request for all approvers. `.auth_args(&auth_args)` sets
+the commitment and supplies the preimage in advice. The client tracks the bound
+block automatically. Use `with_approval_expiration_delta` to limit the approval
+window independently of transaction expiration.
+
+For standard multisig components, `.fee_conversion_salt(salt)` lets the client build
+the args using the transaction's reference block. It clears any explicit auth arg.
+Use explicit shared args when approvers may execute at different tips.
 
 ### `AssetId` is the vault key, not the asset class
 
@@ -458,11 +456,14 @@ words must be rebuilt because their encoding now includes version bits.
   exporting exactly one `@transaction_script` procedure, not a program package.
 - Relay private notes with `send_private_note_with_proof(note, &address,
   inclusion_proof)` after their creating transaction is committed and synced.
-  Client, node, prover, and note transport must support v0.17. `sync_state`
+  Pair client 0.19.1 with the RPC, prover and note transport from node 0.18.4. `sync_state`
   logs transport failures and continues chain sync, so success alone does not
   prove private-note delivery.
 - Custom `NodeRpcClient` implementations must follow the released trait,
-  including `register_account` / `is_account_allowed` and witness responses.
+  including `sync_chain_mmr_v2`, `register_account`, `is_account_allowed` and witness responses.
+  Pass `GetAccountRequest::new(account_id).with_fetch(fetch)` to `get_account`,
+  where `fetch` is an `AccountFetch` specifying storage and vault policies. Import
+  both types from `miden_client::rpc::domain::account`.
   Networks with an allowlist require registration before creating an account.
 - On `BatchSubmissionOutcomeUnknown`, retain the proven batch and use
   `retry_proven_batch`; rebuilding and blindly resubmitting a transaction is not
@@ -470,8 +471,9 @@ words must be rebuilt because their encoding now includes version bits.
 - `expiration_delta` now applies to consume-only and bare requests too. Network
   notes and policy-gated assets can cap the transaction lifetime at 20 blocks.
 
+For current RPC signatures see the [released `NodeRpcClient` trait](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/crates/rust-client/src/rpc/mod.rs).
 See the [v0.17 client migration guide](https://github.com/0xMiden/docs/blob/9911d004142687ad7d06f72aa03284df54ae9922/docs/builder/migration/07-client-changes.md)
-for custom RPC signatures and store recovery procedures.
+for the earlier store migration.
 
 ## Lazy Reader Patterns
 
@@ -504,46 +506,43 @@ serializes WASM calls for browser consumers lives in the `web-sdk` repo.)
 
 ## State Sync
 
-`Client::sync_state()` takes no arguments (it borrows `&mut self`). Internally
-it runs note-transport sync (`sync_note_transport()`) and then `sync_chain()`;
-`sync_chain` is where the building blocks are wired together:
+`Client::sync_state()` fetches note transport and chain updates concurrently. It
+imports the transport notes before checking nullifiers, so a note delivered and
+consumed in the same window can be marked consumed in that sync. Use `sync_chain()`
+for chain updates alone.
 
 ```rust
 let summary = client.sync_state().await?;
 ```
 
-For custom sync flows the building blocks are public on `Client`:
+The client follows validator configuration changes with `SyncChainMmrV2`. Each
+segment ends at a configuration change or the target block. The client checks
+signatures against the preceding validator configuration before continuing.
+
+For a custom chain sync, start with a synced client, a verifying `rpc_api` for the
+same chain, an extra `NoteTag` to screen and a `tx_discard_delta: Option<u32>`.
+Leave the in-memory MMR cache disabled (the default) for this example.
 
 ```rust
-use miden_client::sync::{StateSync, StateSyncInput, StateSyncUpdate};
+use miden_client::sync::StateSync;
+use std::sync::Arc;
 
-// build_sync_input() collects tracked account headers, all unique note tags,
-// all unspent input & output notes, and all uncommitted transactions.
-let mut input: StateSyncInput = client.build_sync_input().await?;
-input.note_tags.insert(extra_tag); // note_tags is a BTreeSet<NoteTag>
-
-// Construct a StateSync with the same rpc / note-screener the client uses
-// internally, fetch the current PartialMmr, and drive the sync. This part
-// mirrors Client::sync_chain's body in crates/rust-client/src/sync/mod.rs:
-//
-//   let validator_config = client.get_validator_config().await?;
-//   let state_sync = StateSync::new(
-//       rpc_api, Arc::new(note_screener), tx_discard_delta, validator_config,
-//   );
-//   let mut partial_mmr = client.get_current_partial_mmr().await?;
-//   let update: StateSyncUpdate = state_sync.sync_state(&mut partial_mmr, input).await?;
-//
-// Persist the result. `Client::apply_state_sync` writes the update to the
-// store and prunes irrelevant blocks. (Note: unlike `sync_chain`, this
-// convenience does NOT re-cache the PartialMmr; if you rely on the in-memory
-// MMR cache, replicate sync_chain's cache_partial_mmr step yourself.)
+let mut input = client.build_sync_input().await?;
+input.note_tags.insert(extra_tag);
+let state_sync = StateSync::new(
+    rpc_api,
+    Arc::new(client.note_screener()),
+    tx_discard_delta,
+    client.get_validator_config().await?,
+);
+let mut partial_mmr = client.get_current_partial_mmr().await?;
+let update = state_sync.sync_state(&mut partial_mmr, input).await?;
 client.apply_state_sync(update).await?;
 ```
 
-`StateSync::new(rpc_api, note_screener, tx_discard_delta, validator_config)`,
-`Client::get_current_partial_mmr()`, and
-`StateSync::sync_state(&mut partial_mmr, input)` are the load-bearing pieces —
-copy that construction from `Client::sync_chain` rather than reinventing it.
+`apply_state_sync` persists the update and prunes irrelevant blocks. For account
+witness collection, note observers or an enabled in-memory MMR cache, follow the
+full [`Client::sync_chain` flow](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/crates/rust-client/src/sync/mod.rs#L145).
 
 ## no_std Compatibility
 

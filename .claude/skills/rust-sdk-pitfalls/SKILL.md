@@ -5,11 +5,8 @@ description: Critical pitfalls and safety rules for Miden Rust SDK development. 
 
 # Miden SDK Pitfalls
 
-Verified against project-template's current v17 line: contract SDK `miden` and
-`miden-sdk-build-script-support` `0.15.0` (published `0.15.0`) on `nightly-2026-09-01`,
-`cargo-miden` `0.11.0` through midenup / cargo-miden, `Cargo.lock` resolving
-protocol/standards/testing `0.17.1`, `miden-client` `0.17.2`, and VM/package crates
-`0.35.0`.
+The contract examples use `miden` and `miden-sdk-build-script-support` 0.15.0 with `cargo-miden`
+0.11.0. See P20 for the host dependencies and the two Rust toolchains.
 
 ## P1: Felt Arithmetic is Modular (SECURITY CRITICAL)
 
@@ -291,9 +288,7 @@ requires a `miden-project.toml` next to the crate's `Cargo.toml`: storage slot n
 **Caveat (toolchain-version dependent)**: this naming is a property of the Rust SDK contract macros
 in the `miden-base-macros` crate, which ships at published `0.15.0` alongside `miden`, `miden-base`,
 `miden-base-sys`, `miden-stdlib-sys` and `miden-sdk-alloc`. The separate compiler / `midenc` /
-`cargo-miden` workspace is `0.11.0`. Neither is the protocol/network version: protocol,
-`miden-standards` and `miden-testing` resolve to `0.17.1`, `miden-client` resolves to
-`0.17.2`, and the VM/package crates resolve to `0.35.0`. See P20 for the full version matrix.
+`cargo-miden` workspace is `0.11.0`. See P20 for the host versions.
 Verify slot names against your installed toolchain rather than assuming a protocol version implies a
 macro behavior.
 
@@ -375,7 +370,7 @@ use alloc::vec;
 let recipient = note::build_recipient(
     serial_num,
     script_root,
-    // P2ID v0.17: use its current script root and include both salt elements.
+    // Use the host's P2ID script root and include both salt elements.
     vec![recipient_id.suffix, recipient_id.prefix, felt!(0), felt!(0)],
 );
 ```
@@ -550,7 +545,7 @@ Rules:
 **MASM equivalent**: a hand-written or standards MASM component marks its exports with the
 `@account_procedure` / `@auth_script` attributes — "a procedure is part of the component interface
 if it has either the `@account_procedure` or `@auth_script` attributes". See
-`protocol:v0.17.1:crates/miden-standards/asm/standards/wallets/basic.masm`.
+`protocol:v0.19.0:crates/miden-standards/asm/standards/wallets/basic.masm`.
 
 ## P14: Some Kernel Calls Are Legal Only in a Specific Runtime Context
 
@@ -564,7 +559,7 @@ Three restrictions enforced by the kernel, not the type system:
 | `native_account::{add_asset, remove_asset}` | an account-component procedure | `exec.memory::assert_native_account` + `exec.authenticate_account_origin` |
 | `native_account::incr_nonce()` / `self.incr_nonce()` | the account's `#[auth_script]` authentication procedure | `exec.memory::assert_native_account` + `exec.assert_auth_procedure_origin` |
 
-All three are in `protocol:v0.17.1:crates/miden-protocol/asm/kernels/transaction/lib/api.masm`
+All three are in `protocol:v0.19.0:crates/miden-protocol/asm/kernels/transaction/lib/api.masm`
 (`pub proc output_note_create`, `pub proc account_add_asset`, `pub proc account_incr_nonce`).
 
 Consequences:
@@ -673,13 +668,15 @@ faucet_id_prefix]`. The actual SMT key is `AssetId::hash() -> AssetIdHash`.
 `AssetClass` is a *component of* `AssetId` — it distinguishes assets issued by the same
 faucet — not the asset id itself. Treating `AssetId` as the per-faucet class compiles and is
 silently wrong. The vault-key accessors are `Asset::id()` and `Asset::to_id_word()`, and the client
-re-exports both `AssetId` and `AssetClass` from `miden_client::asset`.
+re-exports `miden_client::asset::AssetId`. Use `id.asset_class()` to read the class.
+To name the type explicitly, import `miden_protocol::asset::AssetClass` from a direct
+`miden-protocol` dependency.
 
 There is **no `AssetVaultKey` type** in either the protocol or the client — searching for one is a
 dead end, and a type of that name in your code or in generated bindings is stale. The vault-key type
 is `AssetId`, declared at
-`protocol:v0.17.1:crates/miden-protocol/src/asset/vault/asset_id.rs` and re-exported by the
-client at `miden-client:v0.17.2:crates/rust-client/src/lib.rs`.
+`protocol:v0.19.0:crates/miden-protocol/src/asset/vault/asset_id.rs` and re-exported by the
+client at `rust-sdk:v0.19.1:crates/rust-client/src/lib.rs`.
 
 Guest `miden::Asset` now has `id: AssetId`; use `asset.id.inner` for its word (P7).
 Asset IDs carry version bits. Old v0.16 fungible ID words no longer decode as fungible:
@@ -705,7 +702,7 @@ logic, test fixtures — needs resizing.
 `SUMMARY_OUTPUT_NOTES_LOC = 16`, `SUMMARY_BLOCK_COMMITMENT_LOC = 20`), and
 `pub proc create_tx_summary(user_params: [felt; 6])` returns six words.
 
-The v0.17 summary is still 24 felts, but the two parameter words come first. It binds a
+The summary contains 24 felts, with the two parameter words first. It binds a
 version (`1`) and the bound block number, leaving six user parameters. Singlesig
 binds the reference block; multisig binds `MultisigAuthArgs::bound_block_num`:
 
@@ -716,36 +713,45 @@ binds the reference block; multisig binds `MultisigAuthArgs::bound_block_num`:
  BOUND_BLOCK_COMMITMENT]
 ```
 
-Sources: `protocol:v0.17.1:crates/miden-protocol/src/transaction/tx_summary.rs` and
-`protocol:v0.17.1:crates/miden-standards/asm/standards/auth/mod.masm`.
+Sources: `protocol:v0.19.0:crates/miden-protocol/src/transaction/tx_summary.rs` and
+`protocol:v0.19.0:crates/miden-standards/asm/standards/auth/mod.masm`.
 
 Use the current standard auth components where possible. Custom auth must hash this
 layout using the chosen bound block. Fees use the native asset from `ProtocolConfig` at
-rate 1/1; the old fee-conversion helpers are gone. Multisig must supply `MultisigAuthArgs`
-even on fee-free chains; see `rust-client-patterns` for request preparation.
+rate 1/1. Multisig requires a `MultisigAuthArgs` preimage even on fee-free chains.
+See `rust-client-patterns` for shared args and client-side fee preparation.
 
 ## P20: Match the Project Version Line and Keep Build Tools Separate
 
 **Severity**: High - mixing lower bounds, resolved lockfile versions, and build tools creates false migrations
 
-The current project-template uses published v0.17 host crates and contract SDK v0.15. Copy the local manifests and lockfile before changing versions:
+The current project-template uses published v0.19 host crates and contract SDK v0.15. Copy the local manifests and lockfile before changing versions:
 
 ```toml
 # contracts/<name>/Cargo.toml
+[dependencies]
 miden = { version = "0.15.0" }
-miden-sdk-build-script-support = { version = "0.15.0" }
 
-# integration/Cargo.toml
-miden-client = { version = "0.17.0", features = ["tonic"] }
-miden-client-sqlite-store = { version = "0.17.0", package = "miden-client-sqlite-store" }
-miden-standards = { version = "0.17.0", features = ["testing"] }
-miden-testing = "0.17.0"
-miden-mast-package = { version = "0.35.0", default-features = false }
+[build-dependencies]
+miden-sdk-build-script-support = { version = "0.15.0" }
+syn = { version = "2", features = ["visit-mut"] }
 ```
 
-`Cargo.lock` currently resolves `miden-client` / `miden-client-sqlite-store` to `0.17.2`, protocol/standards/testing to `0.17.1`, and VM/package crates such as `miden-mast-package` to `0.35.0`. Treat the manifest requirements as lower bounds and the lockfile as the exact local graph.
+```toml
+# integration/Cargo.toml
+[dependencies]
+miden-client = { version = "0.19.1", features = ["tonic"] }
+miden-client-sqlite-store = { version = "0.19.1", package = "miden-client-sqlite-store" }
+miden-standards = { version = "0.19.0", features = ["testing"] }
+miden-mast-package = { version = "0.36.7", default-features = false }
 
-**MSRV split**: use the highest applicable toolchain. The published SDK and `cargo-miden` line require Rust 1.99, and this project pins `nightly-2026-09-01` with target `wasm32-wasip2` for contract builds.
+[dev-dependencies]
+miden-testing = "0.19.0"
+```
+
+Use the workspace `Cargo.lock` for exact host versions. Keep the contract crates outside the host workspace.
+
+**Rust toolchains**: the workspace uses Rust 1.100.1. Run contract builds from the contract directory so rustup selects `nightly-2026-09-01` with target `wasm32-wasip2`.
 
 **Build tool separation**: `cargo-miden` is an out-of-process build tool, not an `integration` library dependency. The test helper calls `miden` / `cargo miden build` through `build_project_in_dir(...)`, then tests the produced `.masp` packages with the client, standards, and `miden-testing` dependencies.
 
@@ -817,7 +823,7 @@ valid package cache bypasses that requirement.
   imports are rejected.
 - **`debug.*` decorators are gone.** `debug.stack.4`, `debug.mem`, `debug.local.0.2` and
   `debug.adv_stack.4` are rejected by the parser. The replacement is the `miden::core::debug`
-  module (`miden-vm:v0.35.0:crates/lib/core/asm/debug.masm`), exporting `print_stack`, `print_mem`,
+  module ([host VM v0.36.7](https://github.com/0xMiden/miden-vm/blob/v0.36.7/crates/lib/core/asm/debug.masm#L37-L142)), exporting `print_stack`, `print_mem`,
   `print_mem_addr`, `print_mem_all`, `print_adv_stack`, `print_adv_stack_all`, `print_adv_map_all`,
   `print_adv_map_item`. These are **ordinary procedure calls that print unconditionally**,
   regardless of debug mode, and the ones taking stack inputs consume them — strip them from

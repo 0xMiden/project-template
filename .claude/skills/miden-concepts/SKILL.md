@@ -87,9 +87,9 @@ side still uses `TX_SUMMARY_NUM_ELEMENTS = 24`.
 native asset selected by the chain's `ProtocolConfig`, at rate 1/1. Sync the client before
 execution to obtain that configuration. Standard single-signature requests can use the default
 fee preparation. Multisig requires a `MultisigAuthArgs` preimage, including on fee-free chains:
-put its commitment in the auth argument, supply the preimage in advice, and track the bound
-block with `TransactionRequestBuilder::block_numbers`. Each signer executes at its own tip.
-`fee_conversion_salt` alone does not construct the multisig preimage.
+pass shared args to `TransactionRequestBuilder::auth_args` so the builder supplies both the
+commitment and its preimage. The client tracks the bound block. `fee_conversion_salt`
+builds multisig args using the transaction's reference block, which may differ between signers.
 
 **Important**: A two-party transfer (Alice sends Bob tokens) requires TWO transactions:
 1. Alice's transaction creates a P2ID note with tokens attached
