@@ -1,13 +1,12 @@
 //! Common helper functions for scripts and tests
 
 use std::{
-    path::{Path, PathBuf},
-    process::Command,
+    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use miden_client::{
     account::{
         component::{BasicWallet, InitStorageData, NoAuth},
@@ -18,7 +17,6 @@ use miden_client::{
     keystore::{FilesystemKeyStore, Keystore},
     store::TransactionFilter,
     transaction::{TransactionId, TransactionStatus},
-    utils::Deserializable,
     Client, Felt, Word,
 };
 use miden_client_sqlite_store::ClientBuilderSqliteExt;
@@ -36,22 +34,26 @@ pub struct ClientSetup {
     pub keystore: Arc<FilesystemKeyStore>,
 }
 
-/// Initializes test infrastructure with client and keystore
-///
-/// # Returns
-/// A `ClientSetup` containing the initialized client and keystore
-///
-/// # Errors
-/// Returns an error if RPC connection fails, keystore initialization fails,
-/// or client building fails
-pub async fn setup_client() -> Result<ClientSetup> {
-    // Keep the demo separate from older clients' stores and keys.
-    let data = Path::new(".miden-demo-v0.19");
+#[derive(Clone, Copy)]
+pub enum DemoNetwork {
+    Local,
+    Testnet,
+}
+
+/// Keep each network's client store and keys separate.
+pub async fn setup_client(network: DemoNetwork) -> Result<ClientSetup> {
+    let (builder, data) = match network {
+        DemoNetwork::Local => (
+            ClientBuilder::for_localhost(),
+            Path::new(".miden-local-v0.19"),
+        ),
+        DemoNetwork::Testnet => (ClientBuilder::for_testnet(), Path::new(".miden-demo-v0.19")),
+    };
     let keystore = Arc::new(
         FilesystemKeyStore::new(data.join("keystore")).context("Failed to initialize keystore")?,
     );
 
-    let client = ClientBuilder::for_testnet()
+    let client = builder
         .sqlite_store(data.join("store.sqlite3"))
         .authenticator(keystore.clone())
         .build()
@@ -59,40 +61,6 @@ pub async fn setup_client() -> Result<ClientSetup> {
         .context("Failed to build Miden client")?;
 
     Ok(ClientSetup { client, keystore })
-}
-
-/// Builds a Miden project in the specified directory
-///
-/// # Arguments
-/// * `dir` - Path to the directory containing the Cargo.toml
-/// * `release` - Whether to build in release mode
-///
-/// # Returns
-/// The compiled `Package`
-///
-/// # Errors
-/// Returns an error if compilation fails or if the output is not in the expected format
-pub fn build_project_in_dir(dir: &Path, release: bool) -> Result<Package> {
-    let profile = if release { "--release" } else { "--debug" };
-    let profile_name = if release { "release" } else { "debug" };
-    let output = Path::new("target")
-        .join("miden")
-        .join(profile_name)
-        .join("out.masp");
-
-    let status = miden_build(dir, profile, &output).context("Failed to compile project")?;
-
-    if !status.success() {
-        bail!("Failed to compile project package. See output for details.");
-    }
-
-    let artifact_path = dir.join(output);
-    let package_bytes = std::fs::read(&artifact_path).context(format!(
-        "Failed to read compiled package from {}",
-        artifact_path.display()
-    ))?;
-
-    Package::read_from_bytes(&package_bytes).context("Failed to deserialize package from bytes")
 }
 
 /// The fixed key used by the counter contract to store the counter value.
@@ -245,42 +213,4 @@ pub async fn wait_for_commit(
         );
         tokio::time::sleep(POLL_INTERVAL).await;
     }
-}
-
-fn miden_build(dir: &Path, profile: &str, output: &Path) -> Result<std::process::ExitStatus> {
-    let mut cmd = match std::env::var_os("CARGO_MIDEN") {
-        Some(plugin) => {
-            // Resolve relative paths before changing directories, including for nested builds.
-            // A bare command name still uses PATH.
-            let mut plugin = PathBuf::from(plugin);
-            if plugin.is_relative() && plugin.components().count() > 1 {
-                plugin = std::env::current_dir()?.join(plugin);
-            }
-            let mut cmd = Command::new(&plugin);
-            cmd.env("CARGO_MIDEN", plugin).arg("miden");
-            cmd
-        }
-        None if std::env::var_os("MIDENUP_HOME").is_some() => Command::new("miden"),
-        None => {
-            let mut cmd = Command::new("cargo");
-            cmd.arg("miden");
-            cmd
-        }
-    };
-    // Let rustup select the contract toolchain instead of inheriting the host's Cargo.
-    cmd.current_dir(dir)
-        .env_remove("CARGO")
-        .env_remove("RUSTUP_TOOLCHAIN")
-        .arg("build")
-        .arg(profile)
-        .arg("-o")
-        .arg(output);
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|err| anyhow!("Failed to spawn build command: {err}"))?;
-
-    child
-        .wait()
-        .map_err(|err| anyhow!("Build command failed: {err}"))
 }

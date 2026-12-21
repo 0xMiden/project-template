@@ -3,12 +3,10 @@ name = "increment-note"
 version = "0.1.0"
 
 [lib]
-path = "src/lib.rs"
+path = "increment_note.masm"
 kind = "note"
-# Notes export a package-derived interface (`miden-<package>`), matching the `#[note]` macro.
-namespace = "miden:increment-note/miden-increment-note@0.1.0"
+namespace = "increment_note"
 
 [dependencies]
-miden-core = "*"
-miden-protocol = "*"
-counter-account = { path = "../counter-account" }
+# The host registers the local component with its storage schema before linking.
+counter-account = { version = "=0.1.0", linkage = "dynamic" }

@@ -1,0 +1,41 @@
+use miden::core::sys
+use miden::protocol::active_account
+use miden::protocol::native_account
+
+const COUNT_MAP = word("counter_account::counter_contract::count_map")
+const COUNT_KEY = [0, 0, 0, 1]
+
+#! Read the scalar word at the key shared with the Rust and Web clients.
+#! Inputs:  []
+#! Outputs: [count, 0, 0, 0]
+proc read_count
+    push.COUNT_KEY push.COUNT_MAP[0..2]
+    # => [slot_id_suffix, slot_id_prefix, COUNT_KEY]
+    exec.active_account::get_map_item
+end
+
+#! Return the current count, or zero for an empty entry.
+#! Inputs:  [pad(16)]
+#! Outputs: [count, pad(15)]
+@account_procedure
+pub proc get_count() -> felt
+    exec.read_count
+    exec.sys::truncate_stack
+end
+
+#! Add one in the field and return the stored count.
+#! Inputs:  [pad(16)]
+#! Outputs: [count, pad(15)]
+@account_procedure
+pub proc increment_count() -> felt
+    exec.read_count add.1
+    # Keep the new scalar below the word consumed by set_map_item.
+    dup.0 movdn.4
+    # => [count, 0, 0, 0, count, pad(16)]
+
+    push.COUNT_KEY push.COUNT_MAP[0..2]
+    exec.native_account::set_map_item
+    # => [OLD_VALUE, count, pad(16)]
+
+    dropw exec.sys::truncate_stack
+end

@@ -3,15 +3,10 @@ name = "counter-account"
 version = "0.1.0"
 
 [lib]
-path = "src/lib.rs"
+path = "counter_account.masm"
 kind = "account-component"
-# Full `miden:<package>/<interface>@<version>` id. The interface segment is the
-# kebab-cased component trait name (`CounterContract` -> `counter-contract`).
-namespace = "miden:counter-account/counter-contract@0.1.0"
+namespace = "counter_account::counter_contract"
 
 [dependencies]
-miden-core = "*"
-miden-protocol = "*"
-
-[package.metadata.miden]
-supported-types = ["RegularAccountImmutableCode"]
+miden-core = { version = "0.36", linkage = "dynamic" }
+miden-protocol = { version = "0.17.2", linkage = "dynamic" }

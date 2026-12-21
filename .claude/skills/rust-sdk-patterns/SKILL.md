@@ -1,11 +1,11 @@
 ---
 name: rust-sdk-patterns
-description: Complete guide to writing Miden smart contracts with the Rust SDK. Covers the three-part #[component_storage]/#[component] account-component pattern, the #[account_procedure] interface marker, #[note]/#[note_script] notes, #[tx_script] scripts, the #[account(...)] wrapper and its generated traits, storage patterns, native functions, asset handling, cross-component calls, P2ID note creation, and asset receiving via component methods. Use when writing, editing, or reviewing Miden Rust contract code.
+description: Legacy Rust guest contracts only. For the MASM counter follow CLAUDE.md. Covers the three-part #[component_storage]/#[component] account-component pattern, the #[account_procedure] interface marker, #[note]/#[note_script] notes, #[tx_script] scripts, the #[account(...)] wrapper and its generated traits, storage patterns, native functions, asset handling, cross-component calls, P2ID note creation, and asset receiving via component methods. Use when writing, editing, or reviewing Miden Rust contract code.
 ---
 
 # Miden Rust SDK Patterns
 
-The contract crates use `miden` 0.15.0. The `0.17.0` midenup channel provides `cargo-miden` and `midenc` 0.11.0.
+These legacy examples use `miden` 0.15.0. The `0.17.0` midenup channel provides `cargo-miden` and `midenc` 0.11.0.
 See `rust-sdk-source-guide` for the compatible host dependencies and tagged sources.
 
 ## Three Contract Types
@@ -66,50 +66,6 @@ Three rules that catch people out:
 `#[account_procedure]` needs no import — the enclosing `#[component]` macro recognises it, exactly as it does `#[auth_script]`.
 
 Any number of methods may be marked.
-
-**Project metadata for accounts:** `[lib]` needs `kind`, `namespace`, and an explicit `path`; `[dependencies]` needs `miden-core` and `miden-protocol`:
-
-```toml
-# miden-project.toml, matching contracts/counter-account/miden-project.toml
-[package]
-name = "counter-account"
-version = "0.1.0"
-
-[lib]
-path = "src/lib.rs"
-kind = "account-component"
-namespace = "miden:counter-account/counter-contract@0.1.0"
-
-[dependencies]
-miden-core = "*"
-miden-protocol = "*"
-
-[package.metadata.miden]
-supported-types = ["RegularAccountImmutableCode"]
-```
-
-`supported-types` also accepts `"RegularAccountUpdatableCode"` and the faucet kinds `["FungibleFaucet", "NonFungibleFaucet"]`.
-
-The project-template contract `Cargo.toml` files currently use `edition = "2021"`, `crate-type = ["cdylib"]`, and published `miden` / `miden-sdk-build-script-support` `0.15.0` dependencies. Copy the local manifests unless intentionally changing the template line:
-
-```toml
-[package]
-name = "counter-account"
-version = "0.1.0"
-edition = "2021"
-
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-miden = { version = "0.15.0" }
-
-[build-dependencies]
-miden-sdk-build-script-support = { version = "0.15.0" }
-syn = { version = "2", features = ["visit-mut"] }
-```
-
-Contracts build on `nightly-2026-09-01` with target `wasm32-wasip2`. Use the midenup / cargo-miden command documented in this repository's `README.md` and `CLAUDE.md`; the local `build.rs` calls `miden_sdk_build_script_support::prepare_package_cache()` so source dependencies are available to the SDK macros during Cargo checks and IDE analysis.
 
 ### Note Script (`#[note]` / `#[note_script]`)
 Executes when a note is consumed by an account. Can call component methods on the consuming account.
@@ -303,7 +259,7 @@ basic-wallet = { path = "../basic-wallet" }
 
 The `[dependencies]` entry is required. A component's WIT is embedded in its compiled package and is authoritative. Do not add a `[package.metadata.miden.dependencies].<name>.wit` override when the package already embeds WIT; current SDK macros reject that combination. An explicit WIT path is only a fallback for packages without embedded WIT.
 
-`cargo miden build` prepares source dependencies for you. For plain Cargo checks and IDE analysis, put the build helper in the **consuming crate**: the note, transaction script, or component whose macros reference the dependency. Keep the template's matching build dependency and `build.rs` in that crate:
+`cargo miden build` prepares source dependencies for you. For plain Cargo checks and IDE analysis, put the build helper in the **consuming crate**: the note, transaction script, or component whose macros reference the dependency. Keep the matching guest build dependency and `build.rs` in that crate:
 
 ```toml
 [build-dependencies]
@@ -383,7 +339,7 @@ The `#[note]` macro generates `TryFrom<&[Felt]>` for the note struct, so the not
 
 Note fields must have a fixed WIT storage schema in SDK 0.15. Use supported scalar types and fixed-layout named records; `Option<T>` preserves a fixed optional position, but `Vec<T>` and tuple note structs are rejected even when a Felt representation exists. A custom record needs the matching exported schema as well as its Felt representation. Do not use `Asset` or `Word` directly as note struct fields unless source inspection confirms those types implement `FromFeltRepr` for the SDK line you are using. If you need asset-shaped data inside the note, flatten it into supported scalar fields and reconstruct inside the script, or keep assets attached to the note and read them from `active_note`.
 
-For dependency wiring, see "Cross-Component Dependencies" above. See [increment-note/src/lib.rs](../../../contracts/increment-note/src/lib.rs) for the project-template's local example of the `#[note] struct + #[note] impl` macro form.
+For dependency wiring, see "Cross-Component Dependencies" above.
 
 **Storage-free case** (sender + assets, single component call per asset): declare a unit struct. The script reads the sender and attached assets from `active_note`, then calls the component method per asset. A unit note struct skips automatic storage decoding; the script can still read and validate storage explicitly when needed. The miden-bank [deposit-note](https://github.com/0xMiden/tutorials/blob/main/examples/miden-bank/contracts/deposit-note/src/lib.rs) shows this flow.
 
@@ -423,7 +379,7 @@ Note side (`examples/p2id-note/src/lib.rs`): the note declares `#[account(basic_
 - [ ] Every externally-callable trait method carries `#[account_procedure]`, on the **trait**, not the impl
 - [ ] `#[account_procedure]` and `#[auth_script]` are not combined in one component
 - [ ] The `#[account(...)]` wrapper struct name differs from every generated trait name
-- [ ] Contract `Cargo.toml` matches the local template shape: `edition = "2021"`, `crate-type = ["cdylib"]`, `miden = { version = "0.15.0" }`, and matching `miden-sdk-build-script-support = { version = "0.15.0" }`
+- [ ] Contract `Cargo.toml` matches the legacy guest crate layout: `edition = "2021"`, `crate-type = ["cdylib"]`, `miden = { version = "0.15.0" }`, and matching `miden-sdk-build-script-support = { version = "0.15.0" }`
 - [ ] `[lib]` in `miden-project.toml` has `kind` (`account-component` / `note` / `tx-script`), `namespace`, **and `path`**
 - [ ] `[dependencies]` in `miden-project.toml` carries `miden-core = "*"` and `miden-protocol = "*"`
 - [ ] Typed storage uses `StorageValue<T>` / `StorageMap<K, V>` with `get()` / `set()`; slot names derive from `<package>::<namespace-interface>::<field>`

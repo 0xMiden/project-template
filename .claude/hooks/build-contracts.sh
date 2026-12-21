@@ -10,26 +10,8 @@ if [[ -z "$FILE_PATH" ]] || [[ "$FILE_PATH" != "$CLAUDE_PROJECT_DIR/contracts/"*
   exit 0
 fi
 
-# Find the contract directory (parent of src/)
-CONTRACT_DIR=$(echo "$FILE_PATH" | sed 's|/src/.*||')
-CARGO_TOML="$CONTRACT_DIR/Cargo.toml"
-
-if [[ ! -f "$CARGO_TOML" ]]; then
-  exit 0
-fi
-
-# Detect which build tool is available (midenup installs `miden`, cargo install provides `cargo-miden`)
-if command -v miden &> /dev/null; then
-  BUILD_CMD="miden build"
-elif cargo miden --version &> /dev/null; then
-  BUILD_CMD="cargo miden build"
-else
-  echo '{"hookSpecificOutput": {"additionalContext": "Contract build skipped: neither '\''miden'\'' nor '\''cargo-miden'\'' found. Install via midenup or: cargo install cargo-miden"}}'
-  exit 0
-fi
-
-# Run build once, capturing output
-BUILD_OUTPUT=$(cd "$CONTRACT_DIR" && $BUILD_CMD --release 2>&1)
+# The note depends on the component, including its storage metadata.
+BUILD_OUTPUT=$(cd "$CLAUDE_PROJECT_DIR" && cargo run --release --locked --bin assemble 2>&1)
 BUILD_EXIT=$?
 
 if [[ $BUILD_EXIT -eq 0 ]]; then
