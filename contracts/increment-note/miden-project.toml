@@ -8,5 +8,4 @@ kind = "note"
 namespace = "increment_note"
 
 [dependencies]
-# The host registers the local component with its storage schema before linking.
-counter-account = { version = "=0.1.0", linkage = "dynamic" }
+counter-account = { path = "../counter-account", version = "=0.1.0", linkage = "dynamic" }

@@ -124,6 +124,21 @@ commitment the client reads the account and checks for
 `Verified committed counter value: 1`. A timeout does not cancel a submission.
 Check transaction IDs and sync before retrying. Each run creates new accounts.
 
+### Verify the Testnet deployment
+
+[Miden Verify 0.9.0](https://github.com/walnuthq/miden-verify/releases/tag/v0.9.0)
+uploads the MASM sources and manifests under `contracts/`. The note's
+`../counter-account` dependency lets the verifier rebuild it without the
+Rust host. From the project root, set `COUNTER_ID` and `NOTE_ID` to the hex
+values printed as `Counter account ID` and `Counter note hash`, respectively.
+
+```bash
+miden-verify "$COUNTER_ID" --network-id mtst --project-path contracts --entrypoint counter-account
+miden-verify "$NOTE_ID" --network-id mtst --project-path contracts --entrypoint increment-note
+```
+
+### Use the counter in the frontend
+
 For a matching frontend checkout beside this project, copy both files together.
 
 ```bash

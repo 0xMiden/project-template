@@ -1,6 +1,9 @@
 //! Assemble the counter and link its note against the exact component we deploy.
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use anyhow::{anyhow, ensure, Context, Result};
 use miden_assembly::{Assembler, ProjectTargetSelector};
@@ -21,22 +24,26 @@ pub struct CounterPackages {
     pub note: Package,
 }
 
+fn assembly_inputs() -> Result<(PathBuf, InMemoryPackageRegistry)> {
+    // A shared Cargo target directory can reuse a binary across worktrees.
+    let manifest =
+        std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
+    let contracts = Path::new(&manifest).join("../contracts");
+    let mut registry = InMemoryPackageRegistry::default();
+    for package in [
+        CoreLibrary::default().package(),
+        ProtocolLib::default().package(),
+        TransactionKernel::package(),
+    ] {
+        registry.cache_package(package)?;
+    }
+    Ok((contracts, registry))
+}
+
 impl CounterPackages {
     /// Build from source, write the two portable packages and read back the bytes consumers use.
     pub fn build() -> Result<Self> {
-        // A shared Cargo target directory can reuse a binary across worktrees.
-        let manifest = std::env::var_os("CARGO_MANIFEST_DIR")
-            .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
-        let contracts = Path::new(&manifest).join("../contracts");
-        let mut registry = InMemoryPackageRegistry::default();
-        for package in [
-            CoreLibrary::default().package(),
-            ProtocolLib::default().package(),
-            TransactionKernel::package(),
-        ] {
-            registry.cache_package(package)?;
-        }
-
+        let (contracts, mut registry) = assembly_inputs()?;
         // MASM describes the code. AccountComponent::from_package also needs a storage schema.
         let mut account = assemble(&contracts, "counter-account", &mut registry)?;
         let map = StorageSlotSchema::map(
@@ -96,4 +103,19 @@ fn assemble(
         .and_then(|mut project| project.assemble(ProjectTargetSelector::Library, "release"))
         .map_err(|err| anyhow!("Failed to assemble {}: {err:?}", path.display()))?;
     Ok(Arc::unwrap_or_clone(package))
+}
+
+#[test]
+fn verify_note_from_source() -> Result<()> {
+    use miden_protocol::note::NoteScript;
+
+    // Miden Verify starts with the built-ins and no host-registered counter.
+    let (contracts, mut registry) = assembly_inputs()?;
+    let source = assemble(&contracts, "increment-note", &mut registry)?;
+    let deployed = CounterPackages::build()?;
+    assert_eq!(
+        NoteScript::from_package(&source)?.root(),
+        NoteScript::from_package(&deployed.note)?.root()
+    );
+    Ok(())
 }
