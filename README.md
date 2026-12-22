@@ -51,8 +51,8 @@ contracts/target/counter-account.masp
 contracts/target/increment-note.masp
 ```
 
-The assembler prints the account package's dependency commitment and the
-note script root. The root identifies the script. Each note also has a
+The assembler prints both package paths and the note script root.
+The root identifies the script. Each note also has a
 fresh serial number and its own ID. To load an existing pair, pass the
 directory to `CounterPackages::load`. Rebuild both after changing either
 project. To add another component, give it a manifest, MASM exports and
