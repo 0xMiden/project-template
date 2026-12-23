@@ -75,42 +75,21 @@ The 4th argument is `token_supply: Option<u64>` (an explicit `None` is treated a
 
 ### 4. Build Contracts
 
-Build contracts **out of process** with the midenup / cargo-miden build command and load the resulting
-`.masp` package in the test. In this repository, `build_project_in_dir(...)` honors an explicit
-`CARGO_MIDEN` first. Otherwise it runs `miden` when `MIDENUP_HOME` is set or `cargo miden` when unset.
-
-Do not add `cargo-miden` as a library dependency of a crate that also depends on `miden-client`. The
-build tool is intentionally outside the integration crate's Cargo graph; tests consume the compiled
-package through the client, standards, and `miden-testing` dependencies.
+Use `let packages = integration::packages::CounterPackages::build()?;` for this
+counter. It assembles the MASM sources in process, adds the storage schema,
+links the note against the resulting account package and reads both packages
+back from `contracts/target/`. See `integration/tests/counter_test.rs`.
 
 Package artefacts: the extension is `.masp` (`Package::EXTENSION`), magic `MASP\0`, package format
 version `[7, 0, 0]`, MAST wire version `[0, 0, 4]`. There is no `.masl`. Rebuild every package after upgrading from v0.16; old package bytes are incompatible.
 
 ### 5. Create Account with Storage
 
-**Storage slot naming convention** (CRITICAL):
-```
-<package_name>::<interface_segment>::<field_name>
-```
-
-The slot name is part of the on-chain storage ABI and is derived by the compiler's
-`#[component_storage]` macro, **not** from the Rust struct name:
-- `<package_name>` is the **bare** package name (`[package].name` in `miden-project.toml`), with no
-  `miden:` org prefix.
-- `<interface_segment>` is the `[lib].namespace` **interface** segment — the text between the last
-  `/` and the `@` in the namespace — snake_cased. Because it comes from the declared namespace,
-  renaming the Rust struct cannot change the deployed slot name.
-- `<field_name>` is the Rust storage field's identifier (not its `description`).
-
-Characters outside `[A-Za-z0-9_]` are replaced with `_` in each segment.
-
-Live values from the pinned compiler examples: `counter_contract::counter_contract::count_map`,
-`auth_component_rpo_falcon512::auth_component::owner_public_key`.
-
-The component's storage is declared with the three-part component macro (`#[component_storage]`
-struct + `#[component]` trait + `#[component]` impl); the storage struct, not the trait, carries the
-`#[storage]` fields the slot names derive from. Externally-callable trait methods additionally need
-`#[account_procedure]`. See the `rust-sdk-patterns` skill for the contract side.
+The MASM slot name is explicit. Keep the string passed to `word(...)` aligned
+with `counter_storage_slot()` and the schema in `integration/src/packages.rs`.
+Seed `counter_account::counter_contract::count_map` using `insert_map_entry`,
+`COUNTER_STORAGE_KEY` (the word `[0, 0, 0, 1]`) and `0_u64`. Check the
+committed word `[count, 0, 0, 0]` and the note nullifier after each block.
 
 Seed any value slot that has no schema default, then register the account:
 
@@ -418,16 +397,11 @@ The faucet must be set up first (see Step 3) and the sender wallet must hold suf
 miden-client = { version = "0.19.1", features = ["tonic"] }
 miden-client-sqlite-store = { version = "0.19.1", package = "miden-client-sqlite-store" }
 miden-standards = { version = "0.19.0", features = ["testing"] }
-miden-mast-package = { version = "0.36.7", default-features = false }
+miden-mast-package = "0.36.7"
 
 [dev-dependencies]
 miden-testing = "0.19.0"
 ```
-
-The contracts a test builds depend on the guest SDK `miden = { version = "0.15.0" }` and matching
-`miden-sdk-build-script-support = { version = "0.15.0" }`, built on `nightly-2026-09-01` with target
-`wasm32-wasip2`. See Step 4 for why `cargo-miden` must not be a library dependency of the test crate;
-`build_project_in_dir(...)` invokes midenup / `CARGO_MIDEN` / `cargo miden` out of process.
 
 ## Validation Checklist
 
@@ -437,7 +411,7 @@ The contracts a test builds depend on the guest SDK `miden = { version = "0.15.0
 - [ ] `AccountBuilder` uses `.account_type(..)`, and no `.storage_mode(..)` and no `.with_auth_component(..)` — auth goes through `.with_component(..)`
 - [ ] Storage slot names follow `<package_name>::<interface_segment>::<field_name>`
 - [ ] Value slots without a schema default are seeded via `InitStorageData::insert_value(StorageValueName::from_slot_name(&slot), ..)`; `StorageValue<Word>` slots get a `Word`, not a bare integer
-- [ ] Contracts are built out of process with `build_project_in_dir(...)` / midenup / `CARGO_MIDEN` / `cargo miden`, not by depending on `cargo-miden`
+- [ ] Assemble both packages from source with `CounterPackages::build()`
 - [ ] Tests use a seeded `rand` 0.10 RNG; live note randomness comes from `client.rng()`
 - [ ] `NoteBuilder::tag(..)` is passed a `u32`
 - [ ] Note-storage felts built with infallible `Felt::from(_u32)` or checked `Felt::new(n)?` for arbitrary `u64` inputs

@@ -22,20 +22,9 @@ Rule of thumb: if the task involves more than one contract or a pattern not cove
 
 This is the single highest-leverage practice for AI-assisted Miden development.
 
-**Build loop**: After every contract edit, run `cargo miden build --release` or `miden build --release` from the contract directory so rustup uses `contracts/rust-toolchain.toml`. The output is a `.masp` package written under `target/miden/release/`. If your project has a build hook configured, it may run this automatically. If the build fails:
-1. Read the error message
-2. Translate obvious SDK/compiler errors first:
-   - `.as_u64()` -> `.as_canonical_u64()`
-   - `Recipient::compute(...)` -> `note::build_recipient(...)`
-   - `Value` -> `StorageValue<T>`
-   - `StorageMap` -> `StorageMap<K, V>`
-   - `active_note::get_assets()` -> `active_note::get_initial_assets()`
-   - a trait method that a note or tx script cannot reach -> it is missing `#[account_procedure]`
-3. Search the source repos for a working example of the pattern that failed
-4. Adapt the working pattern to your use case
-5. Rebuild
+**Build loop**: In this workspace, run `cargo run --release --locked --bin assemble` from the root after contract edits. Check MASM imports, stack effects, procedure attributes and the storage schema before troubleshooting host code. Both packages land in `contracts/target/`.
 
-**Test loop**: Write tests alongside contracts. Run full repo checks with `cargo test` — or `make test` if the repo ships a GNU `Makefile`. In the protocol repo the `test` target runs `cargo nextest run --profile default --cargo-profile test-dev --features concurrent,testing,std` (siblings: `test-dev`, `test-release` / `testr`, `test-docs`, `lint`, `clippy`, `format`, `doc`). `cargo make test` needs a `Makefile.toml` configuring `cargo-make`; among the referenced repos only the compiler ships one — protocol, the client and the VM each ship a GNU `Makefile` and no `Makefile.toml`, while the compiler ships a `Makefile.toml` and no GNU `Makefile`. When tests fail:
+**Test loop**: Write tests alongside contracts. Run full repo checks with `cargo test --release --locked` — or `make test` if the repo ships a GNU `Makefile`. In the protocol repo the `test` target runs `cargo nextest run --profile default --cargo-profile test-dev --features concurrent,testing,std` (siblings: `test-dev`, `test-release` / `testr`, `test-docs`, `lint`, `clippy`, `format`, `doc`). `cargo make test` needs a `Makefile.toml` configuring `cargo-make`; among the referenced repos only the compiler ships one — protocol, the client and the VM each ship a GNU `Makefile` and no `Makefile.toml`, while the compiler ships a `Makefile.toml` and no GNU `Makefile`. When tests fail:
 1. Check the error — is it a build error, a runtime assertion, or a proof failure?
 2. For assertion failures: check felt arithmetic (modular wrapping), storage slot naming, and whether the call is legal in its runtime context (`output_note::create` is account-context-only; `incr_nonce()` is auth-procedure-only)
 3. For unexpected behavior: compare your code against the closest working example in source repos
@@ -80,15 +69,13 @@ compatible release lines:
 
 | Line | Crates | Version | MSRV |
 |---|---|---|---|
-| Contract SDK (guest) | `miden`, `miden-base`, `miden-base-macros`, `miden-base-sys`, `miden-stdlib-sys`, `miden-sdk-alloc` | project manifests use published `0.15.0` | Rust 1.99 + nightly `2026-09-01`, target `wasm32-wasip2` |
-| Compiler / build tool | compiler workspace, `midenc`, `cargo-miden` | `cargo-miden` `0.11.0`, usually installed through midenup / cargo-miden | Rust 1.99 |
 | Protocol | `miden-protocol`, `miden-standards`, `miden-testing`, `miden-tx`, `miden-tx-batch`, `miden-block-prover`, `miden-agglayer`, `miden-objects` | `Cargo.lock` resolves protocol/standards/testing to `0.19.0` | Rust 1.98.1 |
 | Client | `miden-client`, `miden-client-sqlite-store` | `Cargo.lock` resolves both to `0.19.1` | Rust 1.100.1 |
 | VM / package crates | `miden-assembly`, `miden-assembly-syntax`, `miden-core`, `miden-core-lib`, `miden-crypto`, `miden-mast-package`, `miden-processor`, `miden-project`, `miden-prover` | `Cargo.lock` resolves package crates such as `miden-mast-package` to `0.36.7` | Rust 1.96.1 |
 
-The project root selects Rust 1.100.1 for the integration crate. The contracts use midenup channel `0.17.0` and the nightly in `contracts/rust-toolchain.toml`.
+The project root selects Rust 1.100.1 for the host. See `integration/src/packages.rs` for the MASM assembler and `contracts/*/miden-project.toml` for the package declarations.
 
-Keep the build tool out of the integration crate's dependency graph. The current project builds contracts out of process with midenup / cargo-miden via `build_project_in_dir(...)`, then tests those packages with the client, standards, and `miden-testing` libraries resolved in `Cargo.lock`.
+For legacy Rust guest projects only, the following compiler versions apply.
 
 At `sdk/v0.15.0`, the compiler manifest requires protocol and standards `0.17.0` and
 VM `0.35.0`. Keep that internal build matrix separate from the application's resolved
@@ -145,7 +132,7 @@ git clone --branch v0.19.0 https://github.com/0xMiden/protocol.git ../protocol
 # Required: client API for deployment and chain interaction (crate: miden-client)
 git clone --branch v0.19.1 https://github.com/0xMiden/rust-sdk.git ../rust-sdk
 
-# Required: the Rust SDK macros and compiler; the sdk tag names the guest SDK version.
+# Only for Rust guest contracts. The sdk tag selects the guest SDK version.
 git clone --branch sdk/v0.15.0 https://github.com/0xMiden/compiler.git ../compiler
 
 # Optional: the VM, assembler, and package format, when you need MASM or `.masp` internals

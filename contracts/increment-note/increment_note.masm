@@ -1,0 +1,22 @@
+use counter_account::counter_contract
+
+const ERR_INCREMENT = "increment_count must return the next count"
+const ERR_STORAGE = "get_count must return the updated count"
+
+#! Consume this note on a counter account. Check both the return value
+#! and the new map entry against the count observed before the write.
+#! Inputs:  []
+#! Outputs: []
+@note_script
+@locals(1)
+pub proc main()
+    call.counter_contract::get_count
+    add.1 loc_store.0
+    # The next call replaces the top 16 elements. Local 0 holds the expected count.
+
+    call.counter_contract::increment_count
+    loc_load.0 assert_eq.err=ERR_INCREMENT
+
+    call.counter_contract::get_count
+    loc_load.0 assert_eq.err=ERR_STORAGE
+end

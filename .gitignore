@@ -22,21 +22,12 @@ node_modules/
 
 # Ignore database and keystore files
 .miden-demo-v0.19/
+.miden-local-v0.19/
 store.sqlite3
 keystore/
 local-store.sqlite3
 local-keystore/
 local-node-data/
 
-# Ignore contract build artifacts
-contracts/**/target/
-
-# Contract crates are cdylib libraries: they do not ship a lockfile, matching the
-# single-contract templates. A committed lockfile here can only go stale against the
-# SDK requirement in their manifests.
-contracts/**/Cargo.lock
-
-# cargo-miden writes the compiled package here when tests build contracts
-# from the integration crate's working directory
-integration/target/
-
+# MASM packages built by the integration crate
+/contracts/target/

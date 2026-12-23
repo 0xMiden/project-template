@@ -1,12 +1,12 @@
 ---
 name: rust-sdk-pitfalls
-description: Critical pitfalls and safety rules for Miden Rust SDK development. Covers felt arithmetic security, comparison operators, argument limits, storage naming, no-std setup, asset layout, P2ID roots, NoteType construction, note-to-component call boundaries, and note input immutability. Use when reviewing, debugging, or writing Miden contract code.
+description: Legacy Rust guest contracts only. For the MASM counter follow CLAUDE.md. Covers felt arithmetic security, comparison operators, argument limits, storage naming, no-std setup, asset layout, P2ID roots, NoteType construction, note-to-component call boundaries, and note input immutability. Use when reviewing, debugging, or writing Miden contract code.
 ---
 
 # Miden SDK Pitfalls
 
-The contract examples use `miden` and `miden-sdk-build-script-support` 0.15.0 with `cargo-miden`
-0.11.0. See P20 for the host dependencies and the two Rust toolchains.
+These legacy examples use `miden` and `miden-sdk-build-script-support` 0.15.0 with `cargo-miden`
+0.11.0. See P20 for the current host.
 
 ## P1: Felt Arithmetic is Modular (SECURITY CRITICAL)
 
@@ -317,7 +317,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 ```
 
-**Toolchain**: current project-template contract crates use `nightly-2026-09-01` with target
+**Toolchain**: legacy Rust guest crates use `nightly-2026-09-01` with target
 `wasm32-wasip2`; the published SDK and `cargo-miden` line require Rust 1.99. Local contract
 `Cargo.toml` files use `edition = "2021"`, `crate-type = ["cdylib"]`, `miden = { version = "0.15.0" }`,
 and matching `miden-sdk-build-script-support = { version = "0.15.0" }`.
@@ -725,35 +725,10 @@ See `rust-client-patterns` for shared args and client-side fee preparation.
 
 **Severity**: High - mixing lower bounds, resolved lockfile versions, and build tools creates false migrations
 
-The current project-template uses published v0.19 host crates and contract SDK v0.15. Copy the local manifests and lockfile before changing versions:
-
-```toml
-# contracts/<name>/Cargo.toml
-[dependencies]
-miden = { version = "0.15.0" }
-
-[build-dependencies]
-miden-sdk-build-script-support = { version = "0.15.0" }
-syn = { version = "2", features = ["visit-mut"] }
-```
-
-```toml
-# integration/Cargo.toml
-[dependencies]
-miden-client = { version = "0.19.1", features = ["tonic"] }
-miden-client-sqlite-store = { version = "0.19.1", package = "miden-client-sqlite-store" }
-miden-standards = { version = "0.19.0", features = ["testing"] }
-miden-mast-package = { version = "0.36.7", default-features = false }
-
-[dev-dependencies]
-miden-testing = "0.19.0"
-```
-
-Use the workspace `Cargo.lock` for exact host versions. Keep the contract crates outside the host workspace.
-
-**Rust toolchains**: the workspace uses Rust 1.100.1. Run contract builds from the contract directory so rustup selects `nightly-2026-09-01` with target `wasm32-wasip2`.
-
-**Build tool separation**: `cargo-miden` is an out-of-process build tool, not an `integration` library dependency. The test helper calls `miden` / `cargo miden build` through `build_project_in_dir(...)`, then tests the produced `.masp` packages with the client, standards, and `miden-testing` dependencies.
+The counter uses the v0.19 native host and two MASM projects. Follow the
+workspace lockfile and `integration/src/packages.rs` for assembly and linkage.
+Use `cargo test -p integration --release --locked` from the root.
+The Rust guest examples in this guide apply only to older projects.
 
 ## P21: `miden-project.toml` Requires `[lib] path`
 

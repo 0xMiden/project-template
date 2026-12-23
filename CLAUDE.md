@@ -1,76 +1,38 @@
-# Miden Project
+# Miden counter
 
-This is a Miden smart contract project using the Rust SDK and compiler.
+## Structure
 
-## Project Structure
+- `contracts/counter-account/counter_account.masm` exports two account procedures.
+- `contracts/increment-note/increment_note.masm` calls both on the consuming account.
+- Each `miden-project.toml` declares a MASM library, namespace and dependencies.
+- `integration/src/packages.rs` assembles and loads the format-7 packages.
+- `integration/src/bin/increment_count.rs` uses the native client, funding and commitment helpers.
+- `integration/tests/counter_test.rs` runs the contracts on MockChain.
 
-- `contracts/`: Smart contracts (each is a separate crate, excluded from workspace)
-  - Account components (`#[component]`)
-  - Note scripts (`#[note]`)
-  - Transaction scripts (`#[tx_script]`)
-- `integration/`: Integration tests and deployment scripts (workspace member)
+Use the [README](README.md) for setup. Rust 1.100.1 is the native host
+toolchain. The VM runs the MASM sources. Guest Rust SDK examples in legacy
+skills do not apply here. See `rust-sdk-testing-patterns` for MockChain,
+`rust-client-patterns` for the client and `local-node-validation` for node checks.
 
-## Build & Test
+## Verification
 
-Follow the [README setup](README.md#installation) for the pinned compiler. Build
-each contract from its own directory so rustup selects the contract nightly:
-```
-cd contracts/<name>
-miden build --release
-```
+Run from the root after editing either contract.
 
-Each contract has a thin `build.rs` that calls `miden-sdk-build-script-support` to populate the
-Miden package cache, so plain `cargo check` and IDE analysis resolve dependency packages without
-a manual build first. For plain Cargo or IDE builds, set `CARGO_MIDEN` to the versioned
-plugin from the README or put `cargo-miden` on `PATH`.
-
-Tests run via the workspace:
-```
-cargo test -p integration --release
+```bash
+cargo run --release --locked --bin assemble
+cargo test -p integration --release --locked
 ```
 
-Build changed contracts before testing. Tests also compile contracts via
-`build_project_in_dir()`. An explicit `CARGO_MIDEN` takes
-precedence. Otherwise the helper runs `miden build` with `MIDENUP_HOME` set or
-`cargo miden build` when unset.
+The test rebuilds both packages and checks procedure linkage, an incompatible
+wallet and committed counts 0, 1 and 2. Keep the two packages together when
+copying them from `contracts/target/` to a frontend. Local-node validation
+and any public network submission require separate authorization. The funded
+demo takes `--local` or `--testnet`. Follow the README for store isolation.
 
-## SDK Quick Reference
+## Contract invariants
 
-See the working examples in this project:
-- `contracts/counter-account/src/lib.rs`: Account component with typed `StorageMap<Word, Felt>`
-- `contracts/increment-note/src/lib.rs`: Note script with cross-component call
-- `integration/tests/counter_test.rs`: MockChain integration test
-
-Common cargo commands:
-- `cargo build -p integration --bin <name> --release`: build a specific binary from the integration crate (e.g. `validate_local`, `increment_count`)
-- `cargo clean -p integration`: run after editing shared library code (e.g. `helpers.rs`) before re-running tests, to avoid stale compiled binaries
-
-## Critical Pitfalls
-
-**Felt arithmetic is modular (SECURITY CRITICAL)**: Subtraction wraps around the field modulus instead of panicking. ALWAYS validate before subtraction:
-```rust
-assert!(
-    current.as_canonical_u64() >= amount.as_canonical_u64(),
-    "Insufficient balance"
-);
-let result = current - amount;
-```
-
-**Felt comparisons are misleading for quantity logic**: `<`, `>`, `<=`, `>=` on Felt compare field elements, which differs from natural number ordering. For business logic (balances, amounts, counts), ALWAYS convert first: `a.as_canonical_u64() < b.as_canonical_u64()`
-
-**No-std required**: All contracts must use `#![no_std]` and `#![feature(alloc_error_handler)]`. For heap allocation, use `extern crate alloc;` and `BumpAlloc`.
-
-## Advanced Development
-
-For complex applications beyond basic patterns (multi-contract apps, novel note flows, custom asset handling):
-
-1. Clone Miden source repos alongside this project (see `rust-sdk-source-guide` skill for repo list and clone commands)
-2. Use Plan Mode first; explore source repos to design the architecture before writing code
-3. Use sub-agents to explore repos efficiently without filling main context
-
-## Verification Workflow
-
-After modifying contract code, always:
-1. Write tests alongside contracts; tests are the primary verification, builds are the secondary check
-2. Run `miden build --release` from the contract directory to use its pinned nightly.
-3. Run `cargo test -p integration --release` from the workspace root.
+- The slot name in MASM must match `counter_storage_slot()`. The map key is `[0, 0, 0, 1]` and the scalar value occupies element zero.
+- Attach the storage schema before registering the component for dynamic linking. Keep the public procedure attributes and the note entry point.
+- Account calls replace 16 stack elements. Keep expected results in locals across calls and restore the stack before returning.
+- Felt arithmetic wraps in the field. For quantities, check bounds before subtraction and compare canonical integer values in the host.
+- Keep the demo public with NoAuth and BasicWallet for P2ID funding. Never use real assets. Confirm publication and consumption independently and read the committed account.

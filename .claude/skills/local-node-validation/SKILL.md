@@ -19,7 +19,8 @@ MockChain simplifies execution in ways that hide real-world failures:
 
 ## Prerequisites
 
-- [ ] Run `cargo test -p integration` from the project root. The v0.19 host must load and execute both contract packages. Keep the contract toolchain in `miden-toolchain.toml` (channel `0.17.0`, `cargo-miden` and `midenc` 0.11.0, guest SDK 0.15.0).
+- [ ] Run `cargo test -p integration --release --locked` from the project root. Confirm that the v0.19 host assembles both MASM packages and proves two increments.
+- [ ] For the standard funded local network, run `cargo run --release --locked --bin increment_count -- --local` from `integration/` and follow the README. Steps 1–4 below describe a separate fee-free test setup.
 - [ ] Use a disposable [Rust SDK v0.19.1 checkout](https://github.com/0xMiden/rust-sdk/tree/v0.19.1) for the node. The [startup helper](https://github.com/0xMiden/rust-sdk/blob/v0.19.1/scripts/start-test-node.sh) selects [node v0.18.4](https://github.com/0xMiden/node/releases/tag/v0.18.4) from `miden-node-proto-build` in that checkout's `Cargo.lock`. This release uses protocol 0.19.0 and serves `SyncChainMmrV2`.
 - [ ] Check that ports 57291 (RPC), 50101 (validator), 50301 (ntx-builder) and 50051 (prover) are free. Keep existing stores, keys and account exports outside this checkout.
 
@@ -69,7 +70,7 @@ After the creating transaction commits and the sender syncs, call `send_private_
 
 ## Step 2: Add a localhost client helper
 
-Add `setup_local_client()` alongside `setup_client()` in `integration/src/helpers.rs`. Reuse its imports, including `miden_client_sqlite_store::ClientBuilderSqliteExt` for `.sqlite_store(..)`. The template enables the `tonic` feature of `miden-client`.
+Add `setup_local_client()` alongside `setup_client(network)` in `integration/src/helpers.rs`. Reuse its imports, including `miden_client_sqlite_store::ClientBuilderSqliteExt` for `.sqlite_store(..)`. The template enables the `tonic` feature of `miden-client`.
 
 ```rust
 pub async fn setup_local_client() -> Result<ClientSetup> {
@@ -98,7 +99,7 @@ pub async fn setup_local_client() -> Result<ClientSetup> {
 
 ## Step 3: Create a local validation binary
 
-Use `integration/src/bin/increment_count.rs` as the starting point for `integration/src/bin/validate_local.rs`. Change both the import and the call to `setup_local_client`. For the fee-free chain in Step 1, omit the `ensure_accounts_funded` import and call in the local copy. That helper waits for public Testnet faucet notes. Keep the original Testnet binary unchanged.
+Use `integration/src/bin/increment_count.rs` as the starting point for `integration/src/bin/validate_local.rs`. Replace network selection and client setup with `setup_local_client().await?`. For the fee-free chain in Step 1, omit the faucet prompt and the `ensure_accounts_funded` import and call in the local copy. That helper waits for public funding notes. Keep the funded example unchanged.
 
 Keep the following steps in the local binary.
 1. Call `setup_local_client()` with `TEST_DATA` set as in Step 4
@@ -112,13 +113,13 @@ Keep the following steps in the local binary.
 
 ## Step 4: Run and Verify
 
-From the template root, use fresh local paths for this genesis. Run the binary from `integration/` so its relative contract paths resolve.
+From the template root, use fresh local paths for this genesis. Run the binary from `integration/`.
 
 ```bash
 TEST_DATA="$(mktemp -d)" || exit 1
 export TEST_DATA
 cd integration
-cargo run --bin validate_local --release
+cargo run --bin validate_local --release --locked
 ```
 
 The sender publishes the increment note. The counter consumes it in a separate transaction. After both commit, the counter must read `1`.

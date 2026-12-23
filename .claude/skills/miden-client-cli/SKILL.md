@@ -13,7 +13,7 @@ When to reach for this skill: the user wants to interact with a node from the sh
 
 ## Installation and Version Check
 
-This project's midenup profile installs only the contract tools and libraries. If you have a separate midenup toolchain with a client component, use it outside the project directory. Always check the installed component before using an existing store:
+The counter builds without the CLI. A separate midenup toolchain can provide the client component. Always check the installed component before using an existing store:
 
 ```sh
 miden client --version
